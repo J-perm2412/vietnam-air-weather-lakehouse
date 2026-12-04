@@ -123,11 +123,30 @@ pytest -v
 
 ---
 
+## Giai đoạn 2 — Xử lý tầng Silver bằng DuckDB
+
+Chuyển đổi dữ liệu JSON thô từ MinIO Bronze sang bảng **Parquet** phẳng, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh` và khử trùng lặp theo `(province_id, observed_at)` để đảm bảo idempotency:
+
+```powershell
+# Xử lý dữ liệu ngày hôm qua cho cả Weather và Air Quality
+python -m processing.bronze_to_silver
+
+# Xử lý theo khoảng ngày cụ thể hoặc chỉ định 1 nguồn
+python -m processing.bronze_to_silver --start-date 2026-12-01 --end-date 2026-12-03
+python -m processing.bronze_to_silver --start-date 2026-12-03 --source weather
+```
+
+Dữ liệu sạch tầng Silver được lưu tại:
+- `s3://lakehouse/silver/weather_hourly/observed_date=YYYY-MM-DD/data.parquet`
+- `s3://lakehouse/silver/aqi_hourly/observed_date=YYYY-MM-DD/data.parquet`
+
+---
+
 ## Lộ trình phát triển (Roadmap)
 
 - [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
 - [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
-- [ ] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
+- [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
 - [ ] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
 - [ ] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
 - [ ] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.

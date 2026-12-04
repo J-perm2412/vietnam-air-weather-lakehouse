@@ -1,4 +1,4 @@
-.PHONY: up down ps logs lint test ingest
+.PHONY: up down ps logs lint test ingest process
 
 up:
 	docker compose up -d
@@ -20,3 +20,6 @@ test:
 
 ingest:
 	python -m ingestion.load_bronze
+
+process:
+	python -m processing.bronze_to_silver
