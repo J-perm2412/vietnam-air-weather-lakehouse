@@ -1,0 +1,21 @@
+province_id,province_name,city_center,region,latitude,longitude
+HN,Ha Noi,Ha Noi,North,21.0285,105.8542
+HP,Hai Phong,Hai Phong,North,20.8449,106.6881
+QN,Quang Ninh,Ha Long,North,20.9599,107.0425
+BN,Bac Ninh,Bac Ninh,North,21.1861,106.0763
+LC,Lao Cai,Lao Cai,North,22.4809,103.9755
+SL,Son La,Son La,North,21.3256,103.9188
+TH,Thanh Hoa,Thanh Hoa,Central,19.8067,105.7852
+NA,Nghe An,Vinh,Central,18.6796,105.6813
+TTH,Thua Thien Hue,Hue,Central,16.4637,107.5909
+DN,Da Nang,Da Nang,Central,16.0544,108.2022
+QNG,Quang Ngai,Quang Ngai,Central,15.1214,108.8044
+KH,Khanh Hoa,Nha Trang,Central,12.2388,109.1967
+LD,Lam Dong,Da Lat,Central Highlands,11.9404,108.4583
+DL,Dak Lak,Buon Ma Thuot,Central Highlands,12.6667,108.0500
+HCM,Ho Chi Minh City,Ho Chi Minh City,South,10.8231,106.6297
+BD,Binh Duong,Thu Dau Mot,South,10.9804,106.6519
+DNI,Dong Nai,Bien Hoa,South,10.9465,106.8243
+BRVT,Ba Ria - Vung Tau,Vung Tau,South,10.3460,107.0843
+CT,Can Tho,Can Tho,South,10.0452,105.7469
+KG,Kien Giang,Rach Gia,South,10.0125,105.0809

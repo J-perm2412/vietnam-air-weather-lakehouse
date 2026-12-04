@@ -1,0 +1,7 @@
+aqi_category_id,category_en,category_vi,us_aqi_min,us_aqi_max,health_advisory
+1,Good,Tot,0,50,Air quality is satisfactory
+2,Moderate,Trung binh,51,100,Acceptable air quality for most people
+3,Unhealthy for Sensitive Groups,Kem,101,150,Sensitive groups may experience health effects
+4,Unhealthy,Xau,151,200,Everyone may begin to experience health effects
+5,Very Unhealthy,Rat xau,201,300,Health alert for all population groups
+6,Hazardous,Nguy hai,301,9999,Emergency conditions affecting entire population

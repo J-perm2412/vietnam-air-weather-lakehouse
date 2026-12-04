@@ -1,4 +1,4 @@
-.PHONY: up down ps logs lint test ingest process
+.PHONY: up down ps logs lint test ingest process dbt-build dbt-docs
 
 up:
 	docker compose up -d
@@ -23,3 +23,9 @@ ingest:
 
 process:
 	python -m processing.bronze_to_silver
+
+dbt-build:
+	dbt build --project-dir dbt_project --profiles-dir dbt_project
+
+dbt-docs:
+	dbt docs generate --project-dir dbt_project --profiles-dir dbt_project

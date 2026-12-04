@@ -142,12 +142,36 @@ Dữ liệu sạch tầng Silver được lưu tại:
 
 ---
 
+## Giai đoạn 3 — Data Modeling & Quality tầng Gold với `dbt-duckdb`
+
+### 1. Cài đặt adapter `dbt-duckdb`
+```powershell
+pip install -e ".[dev,dbt]"
+```
+
+### 2. Chạy build & kiểm tra chất lượng dữ liệu
+```powershell
+# Chạy toàn bộ seeds, models (staging -> intermediate -> marts) và tests
+dbt build --project-dir dbt_project --profiles-dir dbt_project
+
+# Sinh tài liệu & biểu đồ Data Lineage
+dbt docs generate --project-dir dbt_project --profiles-dir dbt_project
+```
+
+Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`):
+- `dim_provinces.parquet`: Thông tin 20 tỉnh/thành phố theo vùng miền.
+- `dim_date.parquet`: Chiều thời gian kèm cờ cuối tuần và mùa khô/mưa tại Việt Nam.
+- `fct_air_weather_hourly.parquet`: Bảng fact hợp nhất chỉ số thời tiết & AQI theo giờ/tỉnh.
+- `mart_daily_city_ranking.parquet`: Bảng phân tích theo ngày, xếp hạng ô nhiễm PM2.5 và tương quan gió/mưa.
+
+---
+
 ## Lộ trình phát triển (Roadmap)
 
 - [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
 - [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
 - [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
-- [ ] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
+- [x] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
 - [ ] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
 - [ ] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
 - [ ] **Giai đoạn 6 (v2.0.0):** Nâng cấp lên Full Lakehouse (`PySpark` + `Apache Iceberg` + `Trino`).

@@ -1,0 +1,29 @@
+version: 2
+
+seeds:
+  - name: dim_provinces_seed
+    description: "Reference seed of 20 representative Vietnamese provinces and coordinates."
+    columns:
+      - name: province_id
+        tests:
+          - not_null
+          - unique
+      - name: region
+        tests:
+          - not_null
+
+  - name: dim_aqi_thresholds
+    description: "US EPA AQI classification thresholds with English and Vietnamese labels."
+    columns:
+      - name: aqi_category_id
+        tests:
+          - not_null
+          - unique
+      - name: category_en
+        tests:
+          - not_null
+          - unique
+      - name: category_vi
+        tests:
+          - not_null
+          - unique
