@@ -1,6 +1,6 @@
 # Vietnam Air Quality & Weather Data Lakehouse
 
-[![CI](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml)
+[![CI](https://github.com/J-perm2412/vietnam-air-weather-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/J-perm2412/vietnam-air-weather-lakehouse/actions/workflows/ci.yml)
 
 Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại toàn bộ **34 tỉnh/thành phố Việt Nam** (theo Nghị quyết 202/2025/QH15) từ [Open-Meteo APIs](https://open-meteo.com/).
 
