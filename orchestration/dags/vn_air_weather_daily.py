@@ -1,0 +1,76 @@
+"""Daily Airflow DAG orchestrating Bronze ingestion, Silver DuckDB, and Gold dbt."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from airflow import DAG
+from airflow.operators.bash import BashOperator
+
+PIPELINE_PYTHON = "${PIPELINE_VENV}/bin/python"
+DBT_BIN = "${PIPELINE_VENV}/bin/dbt"
+DBT_PROJECT_DIR = "${PROJECT_DIR}/dbt_project"
+TARGET_DATE = "{{ dag_run.conf.get('target_date', ds) }}"
+
+default_args = {
+    "owner": "data-engineering",
+    "retries": 2,
+    "retry_delay": timedelta(minutes=2),
+}
+
+with DAG(
+    dag_id="vn_air_weather_daily",
+    description="Daily Vietnam Weather & Air Quality Lakehouse pipeline (Bronze -> Silver -> Gold).",
+    default_args=default_args,
+    schedule="0 1 * * *",
+    start_date=datetime(2026, 12, 1),
+    catchup=False,
+    max_active_runs=1,
+    tags=["lakehouse", "vietnam", "daily"],
+) as dag:
+    extract_weather = BashOperator(
+        task_id="extract_weather",
+        bash_command=(
+            f"{PIPELINE_PYTHON} -m ingestion.load_bronze "
+            f"--start-date {TARGET_DATE} --end-date {TARGET_DATE} --source weather"
+        ),
+    )
+
+    extract_aqi = BashOperator(
+        task_id="extract_aqi",
+        bash_command=(
+            f"{PIPELINE_PYTHON} -m ingestion.load_bronze "
+            f"--start-date {TARGET_DATE} --end-date {TARGET_DATE} --source air_quality"
+        ),
+    )
+
+    bronze_to_silver = BashOperator(
+        task_id="bronze_to_silver",
+        bash_command=(
+            f"{PIPELINE_PYTHON} -m processing.bronze_to_silver "
+            f"--start-date {TARGET_DATE} --end-date {TARGET_DATE}"
+        ),
+    )
+
+    dbt_seed = BashOperator(
+        task_id="dbt_seed",
+        bash_command=(
+            f"{DBT_BIN} seed --project-dir {DBT_PROJECT_DIR} --profiles-dir {DBT_PROJECT_DIR}"
+        ),
+    )
+
+    dbt_run = BashOperator(
+        task_id="dbt_run",
+        bash_command=(
+            f"{DBT_BIN} run --project-dir {DBT_PROJECT_DIR} --profiles-dir {DBT_PROJECT_DIR}"
+        ),
+    )
+
+    dbt_test = BashOperator(
+        task_id="dbt_test",
+        bash_command=(
+            f"{DBT_BIN} test --project-dir {DBT_PROJECT_DIR} --profiles-dir {DBT_PROJECT_DIR}"
+        ),
+    )
+
+    [extract_weather, extract_aqi] >> bronze_to_silver >> dbt_seed >> dbt_run >> dbt_test

@@ -1,7 +1,10 @@
-.PHONY: up down ps logs lint test ingest process dbt-build dbt-docs
+.PHONY: up build down ps logs airflow-logs lint test ingest process dbt-build dbt-docs
 
 up:
 	docker compose up -d
+
+build:
+	docker compose up -d --build
 
 down:
 	docker compose down
@@ -11,6 +14,9 @@ ps:
 
 logs:
 	docker compose logs -f
+
+airflow-logs:
+	docker compose logs -f airflow-webserver airflow-scheduler
 
 lint:
 	ruff check .

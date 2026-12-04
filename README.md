@@ -166,12 +166,28 @@ Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`
 
 ---
 
+## Giai đoạn 4 — Orchestration với Apache Airflow
+
+Toàn bộ luồng `[extract_weather, extract_aqi] -> bronze_to_silver -> dbt_seed -> dbt_run -> dbt_test` được điều phối bởi **Apache Airflow (`LocalExecutor` + PostgreSQL)** qua 2 DAG:
+- `vn_air_weather_daily`: Chạy hằng ngày lúc `01:00 UTC` (`08:00 ICT`), hỗ trợ ghi đè ngày qua `conf={"target_date": "YYYY-MM-DD"}`.
+- `vn_air_weather_backfill`: Chạy thủ công theo khoảng ngày (`start_date`, `end_date`, tùy chọn `provinces`).
+
+```powershell
+# Dựng toàn bộ stack (MinIO + PostgreSQL + Airflow Webserver/Scheduler)
+docker compose up -d --build
+
+# Kiểm tra trạng thái container & mở Airflow UI tại http://localhost:8080 (airflow / airflow)
+docker compose ps
+```
+
+---
+
 ## Lộ trình phát triển (Roadmap)
 
 - [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
 - [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
 - [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
 - [x] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
-- [ ] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
+- [x] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
 - [ ] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
 - [ ] **Giai đoạn 6 (v2.0.0):** Nâng cấp lên Full Lakehouse (`PySpark` + `Apache Iceberg` + `Trino`).
