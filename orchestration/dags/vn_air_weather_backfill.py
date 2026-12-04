@@ -41,7 +41,7 @@ with DAG(
         "provinces": Param(
             default="",
             type="string",
-            description="Optional comma-separated province IDs (empty = all 20)",
+            description="Optional comma-separated province IDs (empty = all 34)",
         ),
     },
     tags=["lakehouse", "vietnam", "backfill"],

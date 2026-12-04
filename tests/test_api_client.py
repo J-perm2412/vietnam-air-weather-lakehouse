@@ -193,3 +193,47 @@ def test_no_retry_on_non_retryable_400() -> None:
 
     assert session.get.call_count == 1
     assert sleeps == []
+
+
+def test_fetch_weather_and_aqi_batch_multi_province() -> None:
+    om_cfg, http_cfg, hn = _sample_configs()
+    hcm = Province(
+        province_id="HCM",
+        province_name="Ho Chi Minh City",
+        city_center="Ho Chi Minh City",
+        region="South",
+        latitude=10.8231,
+        longitude=106.6297,
+    )
+    session = MagicMock(spec=requests.Session)
+    session.headers = {}
+
+    w1 = _valid_weather_json()
+    w2 = _valid_weather_json()
+    w2["hourly"]["temperature_2m"] = [28.0]
+
+    a1 = _valid_aqi_json()
+    a2 = _valid_aqi_json()
+    a2["hourly"]["pm2_5"] = [19.0]
+
+    session.get.side_effect = [
+        _mock_response(200, [w1, w2]),
+        _mock_response(200, [a1, a2]),
+    ]
+
+    client = OpenMeteoClient(om_cfg, http_cfg, session=session)
+    w_batch = client.fetch_weather_batch(
+        [hn, hcm], date(2026, 12, 3), date(2026, 12, 3), today=date(2026, 12, 4)
+    )
+    a_batch = client.fetch_air_quality_batch([hn, hcm], date(2026, 12, 3), date(2026, 12, 3))
+
+    assert w_batch["HN"][0][1].hourly.temperature_2m == [22.0]
+    assert w_batch["HCM"][0][1].hourly.temperature_2m == [28.0]
+    assert a_batch["HN"][1].hourly.pm2_5 == [25.0]
+    assert a_batch["HCM"][1].hourly.pm2_5 == [19.0]
+
+    weather_params = session.get.call_args_list[0].kwargs["params"]
+    assert weather_params["latitude"] == "21.0285,10.8231"
+    assert weather_params["longitude"] == "105.8542,106.6297"
+    assert session.get.call_count == 2
+

@@ -18,3 +18,11 @@ vietnam_air_weather:
           region: "{{ env_var('AWS_REGION', 'us-east-1') }}"
       settings:
         TimeZone: Asia/Ho_Chi_Minh
+
+    ci:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'dbt_project/ci_warehouse.duckdb') }}"
+      external_root: "{{ env_var('LAKEHOUSE_BASE_URI', 'dbt_project/target/ci_lakehouse') }}/gold"
+      threads: 4
+      settings:
+        TimeZone: Asia/Ho_Chi_Minh

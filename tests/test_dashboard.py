@@ -10,6 +10,8 @@ import duckdb
 import pandas as pd
 
 from dashboard.data_loader import (
+    compute_weather_correlations,
+    get_aqi_category_distribution,
     get_hourly_pm25_profile,
     get_top_and_cleanest_cities,
     load_gold_tables,
@@ -61,6 +63,8 @@ def _create_sample_gold_parquets(gold_dir: Path) -> None:
                 "observed_date": date(2026, 12, 3),
                 "observed_at": "2026-12-03 00:00:00",
                 "observed_hour": 0,
+                "aqi_category_en": "Moderate",
+                "aqi_category_vi": "Trung binh",
                 "pm2_5": 35.0,
                 "us_aqi": 95.0,
                 "temperature_2m": 22.0,
@@ -73,6 +77,8 @@ def _create_sample_gold_parquets(gold_dir: Path) -> None:
                 "observed_date": date(2026, 12, 3),
                 "observed_at": "2026-12-03 00:00:00",
                 "observed_hour": 0,
+                "aqi_category_en": "Good",
+                "aqi_category_vi": "Tot",
                 "pm2_5": 12.0,
                 "us_aqi": 45.0,
                 "temperature_2m": 25.0,
@@ -147,6 +153,14 @@ def test_load_gold_tables_and_aggregations(tmp_path: Path) -> None:
     )
     assert len(hourly_profile) == 2
     assert set(hourly_profile["region"]) == {"North", "Central"}
+
+    aqi_dist = get_aqi_category_distribution(tables["fct_air_weather_hourly"])
+    assert len(aqi_dist) == 2
+    assert aqi_dist["share_pct"].sum() == 100.0
+
+    corrs = compute_weather_correlations(tables["fct_air_weather_hourly"])
+    assert corrs["wind_vs_pm25"] == -1.0
+    assert corrs["precip_vs_pm25"] == -1.0
 
 
 def test_dashboard_app_parses_cleanly() -> None:

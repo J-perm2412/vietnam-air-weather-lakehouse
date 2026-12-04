@@ -128,3 +128,60 @@ def test_cli_validation_errors_return_nonzero() -> None:
     assert (
         main(["--start-date", "2026-12-03", "--provinces", "UNKNOWN_CITY", "--dry-run"]) == 1
     )
+    assert main(["--start-date", "2026-12-03", "--batch-size", "0", "--dry-run"]) == 1
+
+
+def test_ingest_bronze_batch_and_fallback_to_single_province() -> None:
+    p1 = _sample_province()
+    p2 = Province(
+        province_id="HCM",
+        province_name="Ho Chi Minh City",
+        city_center="Ho Chi Minh City",
+        region="South",
+        latitude=10.8231,
+        longitude=106.6297,
+    )
+    storage = FakeStorage()
+    client = MagicMock()
+    client.fetch_weather_batch.return_value = {
+        "HN": [("https://api.open-meteo.com/v1/forecast", _fake_weather_response())],
+        "HCM": [("https://api.open-meteo.com/v1/forecast", _fake_weather_response())],
+    }
+    client.fetch_air_quality_batch.side_effect = ValueError("batch mismatch")
+    client.fetch_air_quality.return_value = (
+        "https://air-quality-api.open-meteo.com/v1/air-quality",
+        _fake_aqi_response(),
+    )
+
+    summary = ingest_bronze(
+        start_date=date(2026, 12, 3),
+        end_date=date(2026, 12, 3),
+        sources=["weather", "air_quality"],
+        provinces=[p1, p2],
+        client=client,
+        storage=storage,  # type: ignore[arg-type]
+        batch_size=10,
+    )
+
+    assert not summary.errors
+    assert len(summary.uploaded_keys) == 4
+    client.fetch_weather_batch.assert_called_once()
+    assert client.fetch_air_quality.call_count == 2
+
+
+def test_provinces_csv_matches_dbt_seed_with_34_unique_provinces() -> None:
+    from pathlib import Path
+
+    from ingestion.config import load_provinces
+
+    root = Path(__file__).resolve().parents[1]
+    config_csv = root / "config" / "provinces_vn.csv"
+    seed_csv = root / "dbt_project" / "seeds" / "dim_provinces_seed.csv"
+
+    assert config_csv.read_text(encoding="utf-8") == seed_csv.read_text(encoding="utf-8")
+
+    provinces = load_provinces(config_csv)
+    assert len(provinces) == 34
+    assert len({p.province_id for p in provinces}) == 34
+    assert {p.region for p in provinces} == {"North", "Central", "Central Highlands", "South"}
+
