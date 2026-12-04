@@ -10,12 +10,17 @@ import duckdb
 import pandas as pd
 
 from dashboard.data_loader import (
+    build_city_radar_data,
+    build_province_hour_heatmap,
     compute_weather_correlations,
     get_aqi_category_distribution,
     get_hourly_pm25_profile,
     get_top_and_cleanest_cities,
     load_gold_tables,
+    map_wmo_weather_code,
     summarize_provinces,
+    summarize_regional_temperature,
+    summarize_weather_conditions,
 )
 
 
@@ -66,10 +71,17 @@ def _create_sample_gold_parquets(gold_dir: Path) -> None:
                 "aqi_category_en": "Moderate",
                 "aqi_category_vi": "Trung binh",
                 "pm2_5": 35.0,
+                "pm10": 50.0,
+                "carbon_monoxide": 700.0,
+                "nitrogen_dioxide": 30.0,
+                "sulphur_dioxide": 15.0,
+                "ozone": 40.0,
                 "us_aqi": 95.0,
                 "temperature_2m": 22.0,
+                "relative_humidity_2m": 85.0,
                 "wind_speed_10m": 4.0,
                 "precipitation": 0.0,
+                "weather_code": 3,
             },
             {
                 "observation_id": "DN_2026-12-03 00:00:00",
@@ -80,10 +92,17 @@ def _create_sample_gold_parquets(gold_dir: Path) -> None:
                 "aqi_category_en": "Good",
                 "aqi_category_vi": "Tot",
                 "pm2_5": 12.0,
+                "pm10": 20.0,
+                "carbon_monoxide": 350.0,
+                "nitrogen_dioxide": 10.0,
+                "sulphur_dioxide": 5.0,
+                "ozone": 35.0,
                 "us_aqi": 45.0,
                 "temperature_2m": 25.0,
+                "relative_humidity_2m": 75.0,
                 "wind_speed_10m": 9.0,
                 "precipitation": 0.2,
+                "weather_code": 61,
             },
         ]
     )
@@ -161,6 +180,33 @@ def test_load_gold_tables_and_aggregations(tmp_path: Path) -> None:
     corrs = compute_weather_correlations(tables["fct_air_weather_hourly"])
     assert corrs["wind_vs_pm25"] == -1.0
     assert corrs["precip_vs_pm25"] == -1.0
+
+    assert map_wmo_weather_code(0) == "Quang đãng"
+    assert map_wmo_weather_code(61) == "Mưa"
+    assert map_wmo_weather_code(None) == "Khác"
+
+    heatmap = build_province_hour_heatmap(
+        tables["fct_air_weather_hourly"], tables["dim_provinces"], metric="pm2_5"
+    )
+    assert list(heatmap.index) == ["Ha Noi", "Da Nang"]
+    assert heatmap.loc["Ha Noi", 0] == 35.0
+
+    radar = build_city_radar_data(
+        tables["fct_air_weather_hourly"], tables["dim_provinces"], ["HN", "DN"]
+    )
+    assert len(radar) == 16
+    hn_pm25_row = radar[(radar["province_id"] == "HN") & (radar["metric"] == "pm2_5")].iloc[0]
+    assert hn_pm25_row["normalized_score"] == 100.0
+
+    weather_conds = summarize_weather_conditions(tables["fct_air_weather_hourly"])
+    assert set(weather_conds["weather_label"]) == {"Ít / Nhiều mây", "Mưa"}
+    assert weather_conds["share_pct"].sum() == 100.0
+
+    reg_temp = summarize_regional_temperature(
+        tables["fct_air_weather_hourly"], tables["dim_provinces"]
+    )
+    assert set(reg_temp["region"]) == {"North", "Central"}
+    assert reg_temp.loc[reg_temp["region"] == "Central", "total_precip"].iloc[0] == 0.2
 
 
 def test_dashboard_app_parses_cleanly() -> None:

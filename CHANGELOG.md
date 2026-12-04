@@ -8,7 +8,7 @@
 - Offline `ci` profile target in `dbt_project/profiles.yml` + `LAKEHOUSE_BASE_URI` source switch so full `dbt build` runs in CI without MinIO.
 - End-to-end integration test `tests/test_e2e_pipeline.py` verifying Bronze JSON → Silver DuckDB → `dbt build --target ci` → Gold Dashboard loader (`34` provinces, `816` hourly facts).
 - Data completeness singular test `assert_daily_hours_completeness.sql` ensuring 24 hourly observations per `(observed_date, province_id)`.
-- Dashboard analytics upgrades: US EPA AQI category donut chart, regional PM2.5 box plot comparison, and overall Pearson wind/precipitation correlation KPIs.
+- Dashboard analytics upgrades: reorganized into 4 interactive tabs (`Overview & Map`, `Peak Hours 24h Heatmap`, `City Head-to-Head Radar & Hourly Comparison`, `WMO Weather & Correlations`), plus US EPA AQI donut chart, regional PM2.5 box plot, and Pearson correlation KPIs.
 - `.gitattributes` for consistent LF line endings across Windows & Linux Docker containers.
 
 ### Fixed

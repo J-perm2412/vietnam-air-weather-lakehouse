@@ -196,12 +196,11 @@ docker compose ps
 pip install -e ".[dev,dbt,dashboard]"
 streamlit run dashboard/app.py
 ```
-Mở trình duyệt tại `http://localhost:8501` để xem các biểu đồ tương tác:
-1. Bản đồ AQI & PM2.5 các tỉnh/thành Việt Nam.
-2. Top 10 tỉnh/thành ô nhiễm nhất & sạch nhất.
-3. Diễn biến PM2.5 theo khung giờ (0h–23h) và xu hướng theo ngày.
-4. Tỷ trọng phân loại US EPA AQI & phân phối PM2.5 theo 4 vùng miền.
-5. Tương quan giữa tốc độ gió / lượng mưa và bụi mịn PM2.5 (kèm hệ số Pearson).
+Mở trình duyệt tại `http://localhost:8501` để khám phá **Dashboard 4 Tab**:
+1. **Tổng quan & Bản đồ:** Bản đồ US AQI & PM2.5 34 tỉnh/thành, Top 10 ô nhiễm/sạch nhất, Donut phân loại AQI và Box plot 4 vùng miền.
+2. **Giờ cao điểm & Xu hướng:** Heatmap `Tỉnh × Khung giờ (0h–23h)` và biểu đồ diễn biến theo giờ/ngày.
+3. **So sánh Tỉnh/Thành:** Chọn đối đầu 2–4 tỉnh với Radar Chart đa chỉ số (PM2.5, PM10, NO2, SO2, O3, CO, Độ ẩm, Gió) & đường diễn biến song song theo giờ.
+4. **Thời tiết & Tương quan:** Giải mã trạng thái thời tiết WMO (`weather_code`), biên độ nhiệt độ min/avg/max theo vùng, và tương quan Pearson Gió/Mưa với PM2.5.
 
 ### 2. Chạy toàn bộ cổng kiểm tra CI (gồm E2E Bronze → Silver → dbt Gold)
 ```powershell
@@ -209,15 +208,3 @@ ruff check .
 pytest -v
 sqlfluff lint dbt_project/models dbt_project/tests
 ```
-
----
-
-## Lộ trình phát triển (Roadmap)
-
-- [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 34 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
-- [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
-- [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
-- [x] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
-- [x] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
-- [x] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
-- [ ] **Giai đoạn 6 (v2.0.0):** Nâng cấp lên Full Lakehouse (`PySpark` + `Apache Iceberg` + `Trino`).
