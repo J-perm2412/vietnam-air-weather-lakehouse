@@ -72,7 +72,7 @@ class OpenMeteoClient:
             ),
         ]
 
-    def _get_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+    def _get_json(self, url: str, params: dict[str, Any]) -> Any:
         """Perform GET request with retries on transient errors and optional rate limiting."""
         max_retries = self.http_config.max_retries
         last_exc: Exception | None = None
@@ -161,3 +161,84 @@ class OpenMeteoClient:
         }
         raw = self._get_json(endpoint, params)
         return endpoint, OpenMeteoAirQualityResponse.model_validate(raw)
+
+    @staticmethod
+    def _normalize_batch_response(raw: Any, expected_count: int) -> list[dict[str, Any]]:
+        """Normalize single-location dict or multi-location list into a fixed-length list."""
+        if expected_count == 1:
+            if isinstance(raw, dict):
+                return [raw]
+            if isinstance(raw, list) and len(raw) == 1 and isinstance(raw[0], dict):
+                return raw
+        elif (
+            isinstance(raw, list)
+            and len(raw) == expected_count
+            and all(isinstance(item, dict) for item in raw)
+        ):
+            return raw
+        raise ValueError(
+            f"Expected {expected_count} Open-Meteo location payload(s), got {type(raw).__name__}"
+        )
+
+    def fetch_weather_batch(
+        self,
+        provinces: list[Province],
+        start_date: date,
+        end_date: date,
+        today: date | None = None,
+    ) -> dict[str, list[tuple[str, OpenMeteoWeatherResponse]]]:
+        """Fetch hourly weather data for multiple provinces in batched HTTP calls."""
+        if not provinces:
+            return {}
+
+        segments = self.select_weather_segments(start_date, end_date, today=today)
+        results: dict[str, list[tuple[str, OpenMeteoWeatherResponse]]] = {
+            p.province_id: [] for p in provinces
+        }
+        lat_param = ",".join(str(p.latitude) for p in provinces)
+        lon_param = ",".join(str(p.longitude) for p in provinces)
+
+        for endpoint, seg_start, seg_end in segments:
+            params = {
+                "latitude": lat_param,
+                "longitude": lon_param,
+                "hourly": ",".join(self.open_meteo_config.weather_hourly_variables),
+                "timezone": self.open_meteo_config.timezone,
+                "start_date": seg_start.isoformat(),
+                "end_date": seg_end.isoformat(),
+            }
+            raw = self._get_json(endpoint, params)
+            items = self._normalize_batch_response(raw, len(provinces))
+            for province, item in zip(provinces, items, strict=True):
+                results[province.province_id].append(
+                    (endpoint, OpenMeteoWeatherResponse.model_validate(item))
+                )
+        return results
+
+    def fetch_air_quality_batch(
+        self,
+        provinces: list[Province],
+        start_date: date,
+        end_date: date,
+    ) -> dict[str, tuple[str, OpenMeteoAirQualityResponse]]:
+        """Fetch hourly air quality data for multiple provinces in one batched HTTP call."""
+        if start_date > end_date:
+            raise ValueError(f"start_date ({start_date}) must be <= end_date ({end_date})")
+        if not provinces:
+            return {}
+
+        endpoint = self.open_meteo_config.air_quality_url
+        params = {
+            "latitude": ",".join(str(p.latitude) for p in provinces),
+            "longitude": ",".join(str(p.longitude) for p in provinces),
+            "hourly": ",".join(self.open_meteo_config.air_quality_hourly_variables),
+            "timezone": self.open_meteo_config.timezone,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+        raw = self._get_json(endpoint, params)
+        items = self._normalize_batch_response(raw, len(provinces))
+        return {
+            province.province_id: (endpoint, OpenMeteoAirQualityResponse.model_validate(item))
+            for province, item in zip(provinces, items, strict=True)
+        }

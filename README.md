@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml)
 
-Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại 20 tỉnh/thành phố đại diện của Việt Nam từ [Open-Meteo APIs](https://open-meteo.com/).
+Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại toàn bộ **34 tỉnh/thành phố Việt Nam** (theo Nghị quyết 202/2025/QH15) từ [Open-Meteo APIs](https://open-meteo.com/).
 
 Xem chi tiết sơ đồ Star Schema & bảng đánh đổi công nghệ `v1.0 vs v2.0` tại [docs/architecture.md](docs/architecture.md).
 
@@ -35,7 +35,7 @@ flowchart LR
 ```text
 vietnam-air-weather-lakehouse/
 ├── config/
-│   ├── provinces_vn.csv      # 20 tỉnh/thành đại diện Bắc - Trung - Tây Nguyên - Nam
+│   ├── provinces_vn.csv      # 34 tỉnh/thành Việt Nam (Nghị quyết 202/2025/QH15)
 │   └── settings.yaml         # Cấu hình API endpoints, biến thời tiết/AQI, Lakehouse prefixes
 ├── ingestion/                # Script thu thập dữ liệu từ Open-Meteo lên tầng Bronze
 ├── processing/               # Script DuckDB làm sạch, chuẩn hóa dữ liệu sang tầng Silver
@@ -106,7 +106,7 @@ Kiểm tra bucket `lakehouse` đã được tạo sẵn với 3 thư mục `bron
 
 ### 2. Chạy thu thập dữ liệu Open-Meteo lên MinIO Bronze
 ```powershell
-# Nạp dữ liệu ngày hôm qua cho toàn bộ 20 tỉnh/thành (Weather + Air Quality)
+# Nạp dữ liệu ngày hôm qua cho toàn bộ 34 tỉnh/thành (Weather + Air Quality)
 python -m ingestion.load_bronze
 
 # Chạy bù (backfill) theo khoảng ngày cụ thể
@@ -114,6 +114,9 @@ python -m ingestion.load_bronze --start-date 2026-12-01 --end-date 2026-12-03
 
 # Chỉ nạp một số tỉnh và kiểm tra schema trước khi đẩy lên MinIO (--dry-run)
 python -m ingestion.load_bronze --start-date 2026-12-03 --provinces HN,HCM,DN --dry-run
+
+# Gộp nhiều tỉnh trong 1 HTTP request (--batch-size mặc định là 10; đặt 1 để gọi từng tỉnh)
+python -m ingestion.load_bronze --start-date 2026-12-03 --batch-size 10
 ```
 
 Dữ liệu thô được lưu theo phân vùng chuẩn Hive:
@@ -163,7 +166,7 @@ dbt docs generate --project-dir dbt_project --profiles-dir dbt_project
 ```
 
 Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`):
-- `dim_provinces.parquet`: Thông tin 20 tỉnh/thành phố theo vùng miền.
+- `dim_provinces.parquet`: Thông tin 34 tỉnh/thành phố theo vùng miền.
 - `dim_date.parquet`: Chiều thời gian kèm cờ cuối tuần và mùa khô/mưa tại Việt Nam.
 - `fct_air_weather_hourly.parquet`: Bảng fact hợp nhất chỉ số thời tiết & AQI theo giờ/tỉnh.
 - `mart_daily_city_ranking.parquet`: Bảng phân tích theo ngày, xếp hạng ô nhiễm PM2.5 và tương quan gió/mưa.
@@ -193,13 +196,14 @@ docker compose ps
 pip install -e ".[dev,dbt,dashboard]"
 streamlit run dashboard/app.py
 ```
-Mở trình duyệt tại `http://localhost:8501` để xem 4 biểu đồ tương tác:
+Mở trình duyệt tại `http://localhost:8501` để xem các biểu đồ tương tác:
 1. Bản đồ AQI & PM2.5 các tỉnh/thành Việt Nam.
 2. Top 10 tỉnh/thành ô nhiễm nhất & sạch nhất.
 3. Diễn biến PM2.5 theo khung giờ (0h–23h) và xu hướng theo ngày.
-4. Tương quan giữa tốc độ gió / lượng mưa và bụi mịn PM2.5.
+4. Tỷ trọng phân loại US EPA AQI & phân phối PM2.5 theo 4 vùng miền.
+5. Tương quan giữa tốc độ gió / lượng mưa và bụi mịn PM2.5 (kèm hệ số Pearson).
 
-### 2. Chạy toàn bộ cổng kiểm tra CI tại máy local
+### 2. Chạy toàn bộ cổng kiểm tra CI (gồm E2E Bronze → Silver → dbt Gold)
 ```powershell
 ruff check .
 pytest -v
@@ -210,7 +214,7 @@ sqlfluff lint dbt_project/models dbt_project/tests
 
 ## Lộ trình phát triển (Roadmap)
 
-- [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
+- [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 34 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
 - [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
 - [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
 - [x] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.

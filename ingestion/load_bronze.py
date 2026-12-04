@@ -43,6 +43,84 @@ def _fetch_for_source(
     return [(endpoint, payload)]
 
 
+def _fetch_batch_for_source(
+    client: OpenMeteoClient,
+    provinces: list[Province],
+    source: str,
+    start_date: date,
+    end_date: date,
+) -> dict[str, list[tuple[str, object]]]:
+    if source == "weather":
+        return {
+            pid: list(segs)
+            for pid, segs in client.fetch_weather_batch(provinces, start_date, end_date).items()
+        }
+    aqi_map = client.fetch_air_quality_batch(provinces, start_date, end_date)
+    return {pid: [pair] for pid, pair in aqi_map.items()}
+
+
+def _store_province_segments(
+    province: Province,
+    source: str,
+    segments: list[tuple[str, object]],
+    storage: MinioStorage | None,
+    bronze_prefix: str,
+    dry_run: bool,
+    summary: IngestionSummary,
+) -> None:
+    for endpoint, response in segments:
+        daily_map = split_response_by_date(response)  # type: ignore[arg-type]
+        for day_str, daily_payload in daily_map.items():
+            key = build_bronze_key(bronze_prefix, source, day_str, province.province_id)
+            envelope = BronzeEnvelope(
+                source=source,  # type: ignore[arg-type]
+                province_id=province.province_id,
+                province_name=province.province_name,
+                region=province.region,
+                target_date=day_str,
+                ingested_at_utc=datetime.now(UTC).isoformat(),
+                api_endpoint=endpoint,
+                payload=daily_payload,
+            )
+            if dry_run:
+                summary.dry_run_keys.append(key)
+                logger.info("[DRY-RUN] Validated %s", key)
+            else:
+                assert storage is not None
+                uri = storage.put_json(key, envelope.model_dump())
+                summary.uploaded_keys.append(uri)
+                logger.info("Uploaded %s", uri)
+
+
+def _ingest_single_province(
+    province: Province,
+    source: str,
+    start_date: date,
+    end_date: date,
+    client: OpenMeteoClient,
+    storage: MinioStorage | None,
+    bronze_prefix: str,
+    dry_run: bool,
+    summary: IngestionSummary,
+) -> None:
+    try:
+        segments = _fetch_for_source(client, province, source, start_date, end_date)
+        _store_province_segments(
+            province, source, segments, storage, bronze_prefix, dry_run, summary
+        )
+    except (
+        requests.RequestException,
+        ValidationError,
+        BotoCoreError,
+        ClientError,
+        ValueError,
+        OSError,
+    ) as exc:
+        msg = f"{province.province_id}/{source}: {exc}"
+        logger.error("Failed ingesting %s", msg)
+        summary.errors.append(msg)
+
+
 def ingest_bronze(
     start_date: date,
     end_date: date,
@@ -52,54 +130,91 @@ def ingest_bronze(
     storage: MinioStorage | None,
     bronze_prefix: str = "bronze",
     dry_run: bool = False,
+    batch_size: int = 10,
 ) -> IngestionSummary:
     """Fetch Open-Meteo data per province/source, validate, split daily, and upload to Bronze."""
     if start_date > end_date:
         raise ValueError(f"start_date ({start_date}) must be <= end_date ({end_date})")
+    if batch_size < 1:
+        raise ValueError(f"batch_size ({batch_size}) must be >= 1")
     if not dry_run and storage is None:
         raise ValueError("storage must be provided when dry_run is False")
 
     summary = IngestionSummary()
 
-    for province in provinces:
-        for source in sources:
-            try:
-                segments = _fetch_for_source(client, province, source, start_date, end_date)
-                for endpoint, response in segments:
-                    daily_map = split_response_by_date(response)  # type: ignore[arg-type]
-                    for day_str, daily_payload in daily_map.items():
-                        key = build_bronze_key(
-                            bronze_prefix, source, day_str, province.province_id
+    for source in sources:
+        if batch_size > 1 and len(provinces) > 1:
+            for idx in range(0, len(provinces), batch_size):
+                chunk = provinces[idx : idx + batch_size]
+                if len(chunk) == 1:
+                    _ingest_single_province(
+                        chunk[0],
+                        source,
+                        start_date,
+                        end_date,
+                        client,
+                        storage,
+                        bronze_prefix,
+                        dry_run,
+                        summary,
+                    )
+                    continue
+
+                try:
+                    batch_map = _fetch_batch_for_source(
+                        client, chunk, source, start_date, end_date
+                    )
+                except (requests.RequestException, ValidationError, ValueError) as exc:
+                    logger.warning(
+                        "Batch fetch failed for %s (%d provinces): %s. "
+                        "Falling back to single-province mode.",
+                        source,
+                        len(chunk),
+                        exc,
+                    )
+                    for province in chunk:
+                        _ingest_single_province(
+                            province,
+                            source,
+                            start_date,
+                            end_date,
+                            client,
+                            storage,
+                            bronze_prefix,
+                            dry_run,
+                            summary,
                         )
-                        envelope = BronzeEnvelope(
-                            source=source,  # type: ignore[arg-type]
-                            province_id=province.province_id,
-                            province_name=province.province_name,
-                            region=province.region,
-                            target_date=day_str,
-                            ingested_at_utc=datetime.now(UTC).isoformat(),
-                            api_endpoint=endpoint,
-                            payload=daily_payload,
+                    continue
+
+                for province in chunk:
+                    try:
+                        segments = batch_map[province.province_id]
+                        _store_province_segments(
+                            province, source, segments, storage, bronze_prefix, dry_run, summary
                         )
-                        if dry_run:
-                            summary.dry_run_keys.append(key)
-                            logger.info("[DRY-RUN] Validated %s", key)
-                        else:
-                            assert storage is not None
-                            uri = storage.put_json(key, envelope.model_dump())
-                            summary.uploaded_keys.append(uri)
-                            logger.info("Uploaded %s", uri)
-            except (
-                requests.RequestException,
-                ValidationError,
-                BotoCoreError,
-                ClientError,
-                ValueError,
-                OSError,
-            ) as exc:
-                msg = f"{province.province_id}/{source}: {exc}"
-                logger.error("Failed ingesting %s", msg)
-                summary.errors.append(msg)
+                    except (
+                        ValidationError,
+                        BotoCoreError,
+                        ClientError,
+                        ValueError,
+                        OSError,
+                    ) as exc:
+                        msg = f"{province.province_id}/{source}: {exc}"
+                        logger.error("Failed storing %s", msg)
+                        summary.errors.append(msg)
+        else:
+            for province in provinces:
+                _ingest_single_province(
+                    province,
+                    source,
+                    start_date,
+                    end_date,
+                    client,
+                    storage,
+                    bronze_prefix,
+                    dry_run,
+                    summary,
+                )
 
     return summary
 
@@ -137,6 +252,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Fetch and validate responses without uploading to MinIO.",
     )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=10,
+        help="Provinces per Open-Meteo batch API call (default: 10; 1 disables batching).",
+    )
     return parser.parse_args(argv)
 
 
@@ -161,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if start_date > end_date:
         logger.error("Invalid date range: start_date (%s) > end_date (%s)", start_date, end_date)
+        return 1
+    if args.batch_size < 1:
+        logger.error("Invalid --batch-size (%s): must be >= 1", args.batch_size)
         return 1
 
     if args.provinces:
@@ -187,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         storage=storage,
         bronze_prefix=config.lakehouse.prefixes.get("bronze", "bronze"),
         dry_run=args.dry_run,
+        batch_size=args.batch_size,
     )
 
     logger.info(

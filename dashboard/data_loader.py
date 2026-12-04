@@ -127,3 +127,43 @@ def get_hourly_pm25_profile(
         .round(2)
     )
     return profile.sort_values(["region", "observed_hour"]).reset_index(drop=True)
+
+
+def get_aqi_category_distribution(hourly_df: pd.DataFrame) -> pd.DataFrame:
+    """Count hourly observations and percentage shares per US EPA AQI category."""
+    if hourly_df.empty or "aqi_category_en" not in hourly_df.columns:
+        return pd.DataFrame()
+
+    valid = hourly_df.dropna(subset=["aqi_category_en"])
+    if valid.empty:
+        return pd.DataFrame()
+
+    counts = (
+        valid.groupby(["aqi_category_en", "aqi_category_vi"], as_index=False)
+        .size()
+        .rename(columns={"size": "hours_count"})
+    )
+    total = counts["hours_count"].sum()
+    counts["share_pct"] = (counts["hours_count"] / total * 100.0).round(1)
+    return counts.sort_values("hours_count", ascending=False).reset_index(drop=True)
+
+
+def compute_weather_correlations(hourly_df: pd.DataFrame) -> dict[str, float | None]:
+    """Compute overall Pearson correlations between wind/precipitation and PM2.5."""
+    correlations: dict[str, float | None] = {"wind_vs_pm25": None, "precip_vs_pm25": None}
+    if hourly_df.empty:
+        return correlations
+
+    wind_pair = hourly_df[["wind_speed_10m", "pm2_5"]].dropna()
+    if len(wind_pair) >= 2 and wind_pair["wind_speed_10m"].nunique() > 1:
+        correlations["wind_vs_pm25"] = round(
+            float(wind_pair["wind_speed_10m"].corr(wind_pair["pm2_5"])), 3
+        )
+
+    precip_pair = hourly_df[["precipitation", "pm2_5"]].dropna()
+    if len(precip_pair) >= 2 and precip_pair["precipitation"].nunique() > 1:
+        correlations["precip_vs_pm25"] = round(
+            float(precip_pair["precipitation"].corr(precip_pair["pm2_5"])), 3
+        )
+
+    return correlations

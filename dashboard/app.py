@@ -7,6 +7,8 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard.data_loader import (
+    compute_weather_correlations,
+    get_aqi_category_distribution,
     get_hourly_pm25_profile,
     get_top_and_cleanest_cities,
     load_gold_from_minio,
@@ -29,7 +31,10 @@ def get_cached_gold_data() -> dict[str, pd.DataFrame]:
 def main() -> None:
     """Render the Streamlit Lakehouse analytics dashboard."""
     st.title("Vietnam Air Quality & Weather Data Lakehouse (Gold Layer)")
-    st.caption("Nguồn: Open-Meteo APIs → MinIO Bronze → DuckDB Silver → dbt-duckdb Gold")
+    st.caption(
+        "Nguồn: Open-Meteo APIs (34 tỉnh/thành theo NQ 202/2025/QH15) "
+        "→ MinIO Bronze → DuckDB Silver → dbt-duckdb Gold"
+    )
 
     try:
         tables = get_cached_gold_data()
@@ -100,6 +105,8 @@ def main() -> None:
     province_summary = summarize_provinces(filtered_daily, filtered_provinces)
     most_polluted, cleanest = get_top_and_cleanest_cities(province_summary, top_n=10)
     hourly_profile = get_hourly_pm25_profile(filtered_hourly, filtered_provinces)
+    aqi_dist = get_aqi_category_distribution(filtered_hourly)
+    correlations = compute_weather_correlations(filtered_hourly)
 
     kpi1, kpi2, kpi3, kpi4 = st.columns(4)
     kpi1.metric("PM2.5 trung bình", f"{province_summary['avg_pm2_5'].mean():.2f} µg/m³")
@@ -143,7 +150,7 @@ def main() -> None:
         labels={"avg_us_aqi": "US AQI TB", "avg_pm2_5": "PM2.5 TB"},
     )
     fig_map.update_layout(margin={"r": 0, "t": 10, "l": 0, "b": 0}, height=480)
-    st.plotly_chart(fig_map, use_container_width=True)
+    st.plotly_chart(fig_map, width="stretch")
 
     st.subheader("2. Top 10 Tỉnh/Thành Ô nhiễm nhất & Sạch nhất (PM2.5)")
     col_left, col_right = st.columns(2)
@@ -157,7 +164,7 @@ def main() -> None:
             title="Top 10 PM2.5 cao nhất (µg/m³)",
             labels={"avg_pm2_5": "PM2.5 TB (µg/m³)", "province_name": "Tỉnh/Thành"},
         )
-        st.plotly_chart(fig_dirty, use_container_width=True)
+        st.plotly_chart(fig_dirty, width="stretch")
 
     with col_right:
         fig_clean = px.bar(
@@ -169,7 +176,7 @@ def main() -> None:
             title="Top 10 PM2.5 thấp nhất (µg/m³)",
             labels={"avg_pm2_5": "PM2.5 TB (µg/m³)", "province_name": "Tỉnh/Thành"},
         )
-        st.plotly_chart(fig_clean, use_container_width=True)
+        st.plotly_chart(fig_clean, width="stretch")
 
     st.subheader("3. Biến thiên PM2.5 theo Khung giờ trong ngày & Xu hướng theo ngày")
     col_h, col_d = st.columns(2)
@@ -183,7 +190,7 @@ def main() -> None:
             title="Diễn biến PM2.5 trung bình theo giờ (0h–23h)",
             labels={"observed_hour": "Giờ (ICT)", "avg_pm2_5": "PM2.5 TB (µg/m³)"},
         )
-        st.plotly_chart(fig_hourly, use_container_width=True)
+        st.plotly_chart(fig_hourly, width="stretch")
 
     with col_d:
         daily_region = (
@@ -200,16 +207,51 @@ def main() -> None:
             title="Xu hướng PM2.5 trung bình theo ngày",
             labels={"observed_date": "Ngày", "avg_pm2_5": "PM2.5 TB (µg/m³)"},
         )
-        st.plotly_chart(fig_daily, use_container_width=True)
+        st.plotly_chart(fig_daily, width="stretch")
 
-    st.subheader("4. Tương quan Tốc độ gió / Lượng mưa với Bụi mịn PM2.5")
+    st.subheader("4. Phân bố mức độ AQI & So sánh Vùng miền")
     hourly_with_region = filtered_hourly.merge(
         filtered_provinces[["province_id", "province_name", "region"]],
         on="province_id",
         how="left",
-    ).dropna(subset=["wind_speed_10m", "pm2_5"])
+    )
+    col_aqi, col_box = st.columns(2)
+    with col_aqi:
+        if not aqi_dist.empty:
+            fig_aqi = px.pie(
+                aqi_dist,
+                names="aqi_category_en",
+                values="hours_count",
+                hole=0.45,
+                title="Tỷ trọng khung giờ theo phân loại US EPA AQI",
+            )
+            st.plotly_chart(fig_aqi, width="stretch")
+    with col_box:
+        fig_box = px.box(
+            hourly_with_region.dropna(subset=["pm2_5"]),
+            x="region",
+            y="pm2_5",
+            color="region",
+            title="Phân phối PM2.5 theo 4 vùng miền (µg/m³)",
+            labels={"region": "Vùng miền", "pm2_5": "PM2.5 (µg/m³)"},
+        )
+        st.plotly_chart(fig_box, width="stretch")
+
+    st.subheader("5. Tương quan Tốc độ gió / Lượng mưa với Bụi mịn PM2.5")
+    c1, c2 = st.columns(2)
+    wind_corr = correlations["wind_vs_pm25"]
+    precip_corr = correlations["precip_vs_pm25"]
+    c1.metric(
+        "Hệ số tương quan Pearson (Gió vs PM2.5)",
+        f"{wind_corr:+.3f}" if wind_corr is not None else "N/A",
+    )
+    c2.metric(
+        "Hệ số tương quan Pearson (Mưa vs PM2.5)",
+        f"{precip_corr:+.3f}" if precip_corr is not None else "N/A",
+    )
+
     fig_corr = px.scatter(
-        hourly_with_region,
+        hourly_with_region.dropna(subset=["wind_speed_10m", "pm2_5"]),
         x="wind_speed_10m",
         y="pm2_5",
         color="region",
@@ -218,10 +260,10 @@ def main() -> None:
         title="Tốc độ gió (km/h) vs Nồng độ PM2.5 (µg/m³) theo giờ",
         labels={"wind_speed_10m": "Tốc độ gió (km/h)", "pm2_5": "PM2.5 (µg/m³)"},
     )
-    st.plotly_chart(fig_corr, use_container_width=True)
+    st.plotly_chart(fig_corr, width="stretch")
 
     with st.expander("Xem bảng dữ liệu Gold (`mart_daily_city_ranking`) & Tải CSV"):
-        st.dataframe(filtered_daily, use_container_width=True)
+        st.dataframe(filtered_daily, width="stretch")
         csv_bytes = filtered_daily.to_csv(index=False).encode("utf-8")
         st.download_button(
             label="Tải xuống CSV",

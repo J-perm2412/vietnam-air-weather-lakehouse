@@ -2,7 +2,7 @@ version: 2
 
 seeds:
   - name: dim_provinces_seed
-    description: "Reference seed of 20 representative Vietnamese provinces and coordinates."
+    description: "Reference seed of 34 Vietnamese provinces/municipalities (Res. 202/2025/QH15)."
     columns:
       - name: province_id
         tests:
