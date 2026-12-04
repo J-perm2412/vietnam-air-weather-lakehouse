@@ -1,0 +1,53 @@
+services:
+  minio:
+    # Drop-in mirror; official minio/minio was removed from Docker Hub
+    image: pgsty/minio:latest
+    container_name: lakehouse-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || wget -qO- http://localhost:9000/minio/health/live || mc ready local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: lakehouse-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-lakehouse}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        i=1
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; do
+          if [ "$$i" -ge 30 ]; then
+            echo "Timed out waiting for MinIO to become ready" >&2
+            exit 1
+          fi
+          echo "Waiting for MinIO (attempt $$i/30)..."
+          i=$$((i + 1))
+          sleep 2
+        done
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        for prefix in bronze silver gold; do
+          printf "" | mc pipe "local/$$MINIO_BUCKET/$$prefix/.keep"
+        done
+        echo "MinIO bucket '$$MINIO_BUCKET' initialized with bronze/, silver/, gold/."
+
+volumes:
+  minio_data:

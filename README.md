@@ -1,0 +1,95 @@
+# Vietnam Air Quality & Weather Data Lakehouse
+
+Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại 20 tỉnh/thành phố đại diện của Việt Nam từ [Open-Meteo APIs](https://open-meteo.com/).
+
+Dự án được thiết kế theo lộ trình **2 phiên bản**:
+- **v1.0 (Lightweight Lakehouse):** `Python` + `MinIO` + `DuckDB` + `dbt-duckdb` + `Apache Airflow` + `Streamlit/Metabase` (chạy gọn nhẹ trên máy cá nhân).
+- **v2.0 (Full Lakehouse - Dự kiến):** Nâng cấp tầng xử lý & truy vấn phân tán với `Apache Spark` + `Apache Iceberg` + `Trino`.
+
+---
+
+## Kiến trúc tổng quan (v1.0 — Medallion Architecture)
+
+```mermaid
+flowchart LR
+    API["Open-Meteo APIs<br/>(Weather & Air Quality)"] -->|"Python Ingestion"| BRONZE
+    subgraph MINIO["MinIO (S3-Compatible Object Storage)"]
+        BRONZE["Bronze Layer<br/>Raw JSON / Partitioned by Date"]
+        SILVER["Silver Layer<br/>Clean Parquet (Deduplicated)"]
+        GOLD["Gold Layer<br/>Star Schema Data Marts"]
+    end
+    BRONZE -->|"DuckDB Processing"| SILVER
+    SILVER -->|"dbt-duckdb + Quality Tests"| GOLD
+    GOLD --> BI["Dashboard<br/>(Streamlit / Metabase)"]
+    AF["Apache Airflow<br/>(Orchestration)"] -.->|"Schedule & Backfill"| BRONZE
+```
+
+---
+
+## Cấu trúc thư mục
+
+```text
+vietnam-air-weather-lakehouse/
+├── config/
+│   ├── provinces_vn.csv      # 20 tỉnh/thành đại diện Bắc - Trung - Tây Nguyên - Nam
+│   └── settings.yaml         # Cấu hình API endpoints, biến thời tiết/AQI, Lakehouse prefixes
+├── ingestion/                # Script thu thập dữ liệu từ Open-Meteo lên tầng Bronze
+├── processing/               # Script DuckDB làm sạch, chuẩn hóa dữ liệu sang tầng Silver
+├── dbt_project/              # dbt models (staging -> intermediate -> marts) & data quality tests
+├── orchestration/
+│   └── dags/                 # Apache Airflow DAGs (daily & backfill)
+├── dashboard/                # Dashboard trực quan hóa dữ liệu tầng Gold
+├── tests/                    # Unit tests (pytest)
+├── docs/                     # Sơ đồ kiến trúc, ERD, ảnh chụp kết quả
+├── docker-compose.yml        # Hạ tầng Docker (MinIO + khởi tạo bucket tự động)
+├── Makefile                  # Lệnh tắt cho Linux/macOS
+├── pyproject.toml            # Quản lý dependencies & cấu hình ruff/pytest
+└── .env.example              # Mẫu biến môi trường
+```
+
+---
+
+## Hướng dẫn chạy nhanh (Quickstart — Giai đoạn 0)
+
+### 1. Chuẩn bị môi trường
+- Cài đặt **Docker Desktop** và **Python >= 3.11**.
+- Tạo file `.env` từ mẫu (nếu chưa có):
+  - **Windows (PowerShell):**
+    ```powershell
+    Copy-Item .env.example .env
+    ```
+  - **Linux / macOS:**
+    ```bash
+    cp .env.example .env
+    ```
+
+### 2. Khởi chạy hạ tầng MinIO
+- **Windows (PowerShell):**
+  ```powershell
+  docker compose up -d
+  docker compose ps
+  ```
+- **Linux / macOS (hoặc có `make`):**
+  ```bash
+  make up
+  make ps
+  ```
+
+### 3. Kiểm tra MinIO Console
+Mở trình duyệt tại [http://localhost:9001](http://localhost:9001) và đăng nhập bằng thông tin mặc định trong `.env`:
+- **Username:** `minioadmin`
+- **Password:** `minioadmin`
+
+Kiểm tra bucket `lakehouse` đã được tạo sẵn với 3 thư mục `bronze/`, `silver/`, `gold/`.
+
+---
+
+## Lộ trình phát triển (Roadmap)
+
+- [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
+- [ ] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
+- [ ] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
+- [ ] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
+- [ ] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
+- [ ] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
+- [ ] **Giai đoạn 6 (v2.0.0):** Nâng cấp lên Full Lakehouse (`PySpark` + `Apache Iceberg` + `Trino`).

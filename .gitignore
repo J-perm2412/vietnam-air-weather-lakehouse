@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment variables
+.env
+
+# dbt
+dbt_project/target/
+dbt_project/dbt_packages/
+dbt_project/logs/
+
+# DuckDB
+*.duckdb
+*.duckdb.wal
+
+# Airflow runtime
+orchestration/logs/
+orchestration/plugins/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
