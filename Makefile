@@ -1,4 +1,4 @@
-.PHONY: up down ps logs lint test
+.PHONY: up down ps logs lint test ingest
 
 up:
 	docker compose up -d
@@ -17,3 +17,6 @@ lint:
 
 test:
 	pytest -v
+
+ingest:
+	python -m ingestion.load_bronze
