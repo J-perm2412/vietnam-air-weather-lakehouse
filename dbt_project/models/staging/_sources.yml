@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: silver
+    description: "Cleaned, deduplicated hourly Parquet tables in MinIO Silver layer."
+    tables:
+      - name: weather_hourly
+        description: "Hourly weather observations per province from Open-Meteo."
+        meta:
+          external_location: "read_parquet('s3://{{ env_var('MINIO_BUCKET', 'lakehouse') }}/silver/weather_hourly/**/*.parquet', hive_partitioning=true)"
+      - name: aqi_hourly
+        description: "Hourly air quality observations per province from Open-Meteo."
+        meta:
+          external_location: "read_parquet('s3://{{ env_var('MINIO_BUCKET', 'lakehouse') }}/silver/aqi_hourly/**/*.parquet', hive_partitioning=true)"

@@ -1,6 +1,10 @@
 # Vietnam Air Quality & Weather Data Lakehouse
 
+[![CI](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml)
+
 Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại 20 tỉnh/thành phố đại diện của Việt Nam từ [Open-Meteo APIs](https://open-meteo.com/).
+
+Xem chi tiết sơ đồ Star Schema & bảng đánh đổi công nghệ `v1.0 vs v2.0` tại [docs/architecture.md](docs/architecture.md).
 
 Dự án được thiết kế theo lộ trình **2 phiên bản**:
 - **v1.0 (Lightweight Lakehouse):** `Python` + `MinIO` + `DuckDB` + `dbt-duckdb` + `Apache Airflow` + `Streamlit/Metabase` (chạy gọn nhẹ trên máy cá nhân).
@@ -123,12 +127,93 @@ pytest -v
 
 ---
 
+## Giai đoạn 2 — Xử lý tầng Silver bằng DuckDB
+
+Chuyển đổi dữ liệu JSON thô từ MinIO Bronze sang bảng **Parquet** phẳng, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh` và khử trùng lặp theo `(province_id, observed_at)` để đảm bảo idempotency:
+
+```powershell
+# Xử lý dữ liệu ngày hôm qua cho cả Weather và Air Quality
+python -m processing.bronze_to_silver
+
+# Xử lý theo khoảng ngày cụ thể hoặc chỉ định 1 nguồn
+python -m processing.bronze_to_silver --start-date 2026-12-01 --end-date 2026-12-03
+python -m processing.bronze_to_silver --start-date 2026-12-03 --source weather
+```
+
+Dữ liệu sạch tầng Silver được lưu tại:
+- `s3://lakehouse/silver/weather_hourly/observed_date=YYYY-MM-DD/data.parquet`
+- `s3://lakehouse/silver/aqi_hourly/observed_date=YYYY-MM-DD/data.parquet`
+
+---
+
+## Giai đoạn 3 — Data Modeling & Quality tầng Gold với `dbt-duckdb`
+
+### 1. Cài đặt adapter `dbt-duckdb`
+```powershell
+pip install -e ".[dev,dbt]"
+```
+
+### 2. Chạy build & kiểm tra chất lượng dữ liệu
+```powershell
+# Chạy toàn bộ seeds, models (staging -> intermediate -> marts) và tests
+dbt build --project-dir dbt_project --profiles-dir dbt_project
+
+# Sinh tài liệu & biểu đồ Data Lineage
+dbt docs generate --project-dir dbt_project --profiles-dir dbt_project
+```
+
+Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`):
+- `dim_provinces.parquet`: Thông tin 20 tỉnh/thành phố theo vùng miền.
+- `dim_date.parquet`: Chiều thời gian kèm cờ cuối tuần và mùa khô/mưa tại Việt Nam.
+- `fct_air_weather_hourly.parquet`: Bảng fact hợp nhất chỉ số thời tiết & AQI theo giờ/tỉnh.
+- `mart_daily_city_ranking.parquet`: Bảng phân tích theo ngày, xếp hạng ô nhiễm PM2.5 và tương quan gió/mưa.
+
+---
+
+## Giai đoạn 4 — Orchestration với Apache Airflow
+
+Toàn bộ luồng `[extract_weather, extract_aqi] -> bronze_to_silver -> dbt_seed -> dbt_run -> dbt_test` được điều phối bởi **Apache Airflow (`LocalExecutor` + PostgreSQL)** qua 2 DAG:
+- `vn_air_weather_daily`: Chạy hằng ngày lúc `01:00 UTC` (`08:00 ICT`), hỗ trợ ghi đè ngày qua `conf={"target_date": "YYYY-MM-DD"}`.
+- `vn_air_weather_backfill`: Chạy thủ công theo khoảng ngày (`start_date`, `end_date`, tùy chọn `provinces`).
+
+```powershell
+# Dựng toàn bộ stack (MinIO + PostgreSQL + Airflow Webserver/Scheduler)
+docker compose up -d --build
+
+# Kiểm tra trạng thái container & mở Airflow UI tại http://localhost:8080 (airflow / airflow)
+docker compose ps
+```
+
+---
+
+## Giai đoạn 5 — Dashboard & CI/CD
+
+### 1. Chạy Dashboard Streamlit đọc trực tiếp tầng Gold
+```powershell
+pip install -e ".[dev,dbt,dashboard]"
+streamlit run dashboard/app.py
+```
+Mở trình duyệt tại `http://localhost:8501` để xem 4 biểu đồ tương tác:
+1. Bản đồ AQI & PM2.5 các tỉnh/thành Việt Nam.
+2. Top 10 tỉnh/thành ô nhiễm nhất & sạch nhất.
+3. Diễn biến PM2.5 theo khung giờ (0h–23h) và xu hướng theo ngày.
+4. Tương quan giữa tốc độ gió / lượng mưa và bụi mịn PM2.5.
+
+### 2. Chạy toàn bộ cổng kiểm tra CI tại máy local
+```powershell
+ruff check .
+pytest -v
+sqlfluff lint dbt_project/models dbt_project/tests
+```
+
+---
+
 ## Lộ trình phát triển (Roadmap)
 
 - [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
 - [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
-- [ ] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
-- [ ] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
-- [ ] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
-- [ ] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
+- [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
+- [x] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
+- [x] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
+- [x] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
 - [ ] **Giai đoạn 6 (v2.0.0):** Nâng cấp lên Full Lakehouse (`PySpark` + `Apache Iceberg` + `Trino`).

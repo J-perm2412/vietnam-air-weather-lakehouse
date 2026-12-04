@@ -1,3 +1,41 @@
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow/Dockerfile
+  image: vietnam-air-weather-airflow:1.0
+  depends_on:
+    postgres:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres/${POSTGRES_DB:-airflow}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-vietnam-lakehouse-dev-secret}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_S3_ENDPOINT: minio:9000
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    MINIO_BUCKET: ${MINIO_BUCKET:-lakehouse}
+    AWS_REGION: ${AWS_REGION:-us-east-1}
+    DUCKDB_PATH: /tmp/warehouse.duckdb
+    DBT_TARGET_PATH: /tmp/dbt_target
+    DBT_LOG_PATH: /tmp/dbt_logs
+    DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    PYTHONPATH: /opt/project
+    PIPELINE_VENV: /home/airflow/pipeline-venv
+    PROJECT_DIR: /opt/project
+  volumes:
+    - ./orchestration/dags:/opt/airflow/dags
+    - ./config:/opt/project/config:ro
+    - ./ingestion:/opt/project/ingestion:ro
+    - ./processing:/opt/project/processing:ro
+    - ./dbt_project:/opt/project/dbt_project
+    - airflow_logs:/opt/airflow/logs
+
 services:
   minio:
     # Drop-in mirror; official minio/minio was removed from Docker Hub
@@ -49,5 +87,78 @@ services:
         done
         echo "MinIO bucket '$$MINIO_BUCKET' initialized with bronze/, silver/, gold/."
 
+  postgres:
+    image: postgres:16-alpine
+    container_name: lakehouse-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-airflow} -d $${POSTGRES_DB:-airflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: lakehouse-airflow-init
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-airflow}
+      _AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-airflow}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        airflow db migrate
+        if ! airflow users list | awk '{print $$2}' | grep -qx "$$_AIRFLOW_ADMIN_USER"; then
+          airflow users create \
+            --username "$$_AIRFLOW_ADMIN_USER" \
+            --password "$$_AIRFLOW_ADMIN_PASSWORD" \
+            --firstname Admin \
+            --lastname User \
+            --role Admin \
+            --email admin@example.com
+        fi
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: lakehouse-airflow-webserver
+    command: webserver
+    ports:
+      - "${AIRFLOW_WEB_PORT:-8080}:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: lakehouse-airflow-scheduler
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   minio_data:
+  postgres_data:
+  airflow_logs:

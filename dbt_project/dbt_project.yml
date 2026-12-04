@@ -1,0 +1,25 @@
+name: 'vietnam_air_weather'
+version: '1.0.0'
+config-version: 2
+
+profile: 'vietnam_air_weather'
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  vietnam_air_weather:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: external
+      +format: parquet

@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: dim_provinces
+    description: "Province dimension table covering 20 representative Vietnamese cities."
+    columns:
+      - name: province_id
+        tests:
+          - not_null
+          - unique
+      - name: region
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['North', 'Central', 'Central Highlands', 'South']
+
+  - name: dim_date
+    description: "Calendar date dimension derived from observed weather/AQI dates."
+    columns:
+      - name: observed_date
+        tests:
+          - not_null
+          - unique
+      - name: date_key
+        tests:
+          - not_null
+          - unique
+
+  - name: fct_air_weather_hourly
+    description: "Hourly fact table combining weather and air quality metrics per province."
+    columns:
+      - name: observation_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_provinces')
+              field: province_id
+      - name: observed_date
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: observed_date
+
+  - name: mart_daily_city_ranking
+    description: "Daily province analytics mart with PM2.5 rankings and weather correlations."
+    columns:
+      - name: daily_province_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_provinces')
+              field: province_id
+      - name: daily_pollution_rank
+        tests:
+          - not_null

@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: int_hourly_combined
+    description: "Combined hourly weather & air quality observations enriched with AQI thresholds."
+    columns:
+      - name: observation_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+      - name: observed_at
+        tests:
+          - not_null
+      - name: observed_date
+        tests:
+          - not_null

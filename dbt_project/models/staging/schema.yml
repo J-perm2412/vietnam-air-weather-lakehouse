@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: stg_weather_hourly
+    description: "Staging view over Silver weather_hourly Parquet files."
+    columns:
+      - name: observation_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+      - name: observed_at
+        tests:
+          - not_null
+      - name: observed_date
+        tests:
+          - not_null
+
+  - name: stg_aqi_hourly
+    description: "Staging view over Silver aqi_hourly Parquet files."
+    columns:
+      - name: observation_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+      - name: observed_at
+        tests:
+          - not_null
+      - name: observed_date
+        tests:
+          - not_null

@@ -1,0 +1,21 @@
+SELECT
+    province_id || '_' || CAST(observed_at AS VARCHAR) AS observation_id,
+    province_id,
+    province_name,
+    region,
+    latitude,
+    longitude,
+    observed_at,
+    observed_at_utc,
+    observed_date,
+    observed_hour,
+    pm2_5,
+    pm10,
+    carbon_monoxide,
+    nitrogen_dioxide,
+    sulphur_dioxide,
+    ozone,
+    us_aqi,
+    european_aqi,
+    ingested_at_utc
+FROM {{ source('silver', 'aqi_hourly') }}

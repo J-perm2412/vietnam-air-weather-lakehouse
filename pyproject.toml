@@ -16,6 +16,7 @@ dependencies = [
     "duckdb>=1.1",
     "pyarrow>=17.0",
     "python-dotenv>=1.0",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
@@ -41,4 +42,4 @@ target-version = "py311"
 testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
-include = ["ingestion*", "processing*"]
+include = ["ingestion*", "processing*", "dashboard*"]
