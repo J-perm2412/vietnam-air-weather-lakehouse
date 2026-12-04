@@ -84,10 +84,49 @@ Kiểm tra bucket `lakehouse` đã được tạo sẵn với 3 thư mục `bron
 
 ---
 
+## Giai đoạn 1 — Chạy Ingestion lên tầng Bronze
+
+### 1. Cài đặt môi trường Python (`.venv`)
+- **Windows (PowerShell):**
+  ```powershell
+  python -m venv .venv
+  .venv\Scripts\Activate.ps1
+  pip install -e ".[dev]"
+  ```
+- **Linux / macOS:**
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -e ".[dev]"
+  ```
+
+### 2. Chạy thu thập dữ liệu Open-Meteo lên MinIO Bronze
+```powershell
+# Nạp dữ liệu ngày hôm qua cho toàn bộ 20 tỉnh/thành (Weather + Air Quality)
+python -m ingestion.load_bronze
+
+# Chạy bù (backfill) theo khoảng ngày cụ thể
+python -m ingestion.load_bronze --start-date 2026-12-01 --end-date 2026-12-03
+
+# Chỉ nạp một số tỉnh và kiểm tra schema trước khi đẩy lên MinIO (--dry-run)
+python -m ingestion.load_bronze --start-date 2026-12-03 --provinces HN,HCM,DN --dry-run
+```
+
+Dữ liệu thô được lưu theo phân vùng chuẩn Hive:
+`s3://lakehouse/bronze/{weather|air_quality}/year=YYYY/month=MM/day=DD/{province_id}.json`.
+
+### 3. Kiểm tra lint & unit test
+```powershell
+ruff check .
+pytest -v
+```
+
+---
+
 ## Lộ trình phát triển (Roadmap)
 
 - [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
-- [ ] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
+- [x] **Giai đoạn 1:** Ingestion — Thu thập dữ liệu Weather & Air Quality từ Open-Meteo API lên tầng Bronze (hỗ trợ backfill & Pydantic validation).
 - [ ] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
 - [ ] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
 - [ ] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.

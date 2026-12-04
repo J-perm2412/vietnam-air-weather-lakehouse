@@ -1,0 +1,163 @@
+"""HTTP client for Open-Meteo Weather and Air Quality APIs."""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import requests
+
+from ingestion.config import HttpConfig, OpenMeteoConfig, Province
+from ingestion.schemas import OpenMeteoAirQualityResponse, OpenMeteoWeatherResponse
+
+logger = logging.getLogger(__name__)
+
+ARCHIVE_LAG_DAYS = 5
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+DEFAULT_VN_TZ = timezone(timedelta(hours=7))
+
+
+def get_vn_today(tz_name: str = "Asia/Ho_Chi_Minh") -> date:
+    """Return today's date in the configured timezone, falling back to UTC+7 on Windows."""
+    try:
+        tz = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        tz = DEFAULT_VN_TZ
+    return datetime.now(tz).date()
+
+
+class OpenMeteoClient:
+    """Resilient client for Open-Meteo Weather (Forecast/Archive) and Air Quality APIs."""
+
+    def __init__(
+        self,
+        open_meteo_config: OpenMeteoConfig,
+        http_config: HttpConfig,
+        session: requests.Session | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.open_meteo_config = open_meteo_config
+        self.http_config = http_config
+        self.session = session or requests.Session()
+        self.session.headers.setdefault("User-Agent", "vietnam-air-weather-lakehouse/0.1.0")
+        self.sleep_fn = sleep_fn
+
+    def select_weather_segments(
+        self,
+        start_date: date,
+        end_date: date,
+        today: date | None = None,
+    ) -> list[tuple[str, date, date]]:
+        """Split a date range between weather archive and forecast endpoints."""
+        if start_date > end_date:
+            raise ValueError(f"start_date ({start_date}) must be <= end_date ({end_date})")
+
+        ref_today = today or get_vn_today(self.open_meteo_config.timezone)
+        cutoff = ref_today - timedelta(days=ARCHIVE_LAG_DAYS)
+
+        if end_date <= cutoff:
+            return [(self.open_meteo_config.weather_archive_url, start_date, end_date)]
+        if start_date > cutoff:
+            return [(self.open_meteo_config.weather_forecast_url, start_date, end_date)]
+        return [
+            (self.open_meteo_config.weather_archive_url, start_date, cutoff),
+            (
+                self.open_meteo_config.weather_forecast_url,
+                cutoff + timedelta(days=1),
+                end_date,
+            ),
+        ]
+
+    def _get_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Perform GET request with retries on transient errors and optional rate limiting."""
+        max_retries = self.http_config.max_retries
+        last_exc: Exception | None = None
+
+        for attempt in range(max_retries + 1):
+            try:
+                response = self.session.get(
+                    url,
+                    params=params,
+                    timeout=self.http_config.timeout_seconds,
+                )
+                if response.status_code in RETRYABLE_STATUS_CODES:
+                    response.raise_for_status()
+                if 400 <= response.status_code < 500:
+                    response.raise_for_status()
+                response.raise_for_status()
+
+                if self.http_config.request_delay_seconds > 0:
+                    self.sleep_fn(self.http_config.request_delay_seconds)
+                return response.json()
+            except requests.HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else None
+                if status is not None and status not in RETRYABLE_STATUS_CODES:
+                    raise
+                last_exc = exc
+            except requests.RequestException as exc:
+                last_exc = exc
+
+            if attempt < max_retries:
+                delay = self.http_config.backoff_seconds * (2**attempt)
+                logger.warning(
+                    "Transient error calling %s (attempt %d/%d): %s. Retrying in %.1fs",
+                    url,
+                    attempt + 1,
+                    max_retries + 1,
+                    last_exc,
+                    delay,
+                )
+                self.sleep_fn(delay)
+
+        assert last_exc is not None
+        raise last_exc
+
+    def fetch_weather(
+        self,
+        province: Province,
+        start_date: date,
+        end_date: date,
+        today: date | None = None,
+    ) -> list[tuple[str, OpenMeteoWeatherResponse]]:
+        """Fetch hourly weather data for a province across archive/forecast segments."""
+        segments = self.select_weather_segments(start_date, end_date, today=today)
+        results: list[tuple[str, OpenMeteoWeatherResponse]] = []
+
+        for endpoint, seg_start, seg_end in segments:
+            params = {
+                "latitude": province.latitude,
+                "longitude": province.longitude,
+                "hourly": ",".join(self.open_meteo_config.weather_hourly_variables),
+                "timezone": self.open_meteo_config.timezone,
+                "start_date": seg_start.isoformat(),
+                "end_date": seg_end.isoformat(),
+            }
+            raw = self._get_json(endpoint, params)
+            results.append((endpoint, OpenMeteoWeatherResponse.model_validate(raw)))
+        return results
+
+    def fetch_air_quality(
+        self,
+        province: Province,
+        start_date: date,
+        end_date: date,
+    ) -> tuple[str, OpenMeteoAirQualityResponse]:
+        """Fetch hourly air quality data for a province."""
+        if start_date > end_date:
+            raise ValueError(f"start_date ({start_date}) must be <= end_date ({end_date})")
+
+        endpoint = self.open_meteo_config.air_quality_url
+        params = {
+            "latitude": province.latitude,
+            "longitude": province.longitude,
+            "hourly": ",".join(self.open_meteo_config.air_quality_hourly_variables),
+            "timezone": self.open_meteo_config.timezone,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+        }
+        raw = self._get_json(endpoint, params)
+        return endpoint, OpenMeteoAirQualityResponse.model_validate(raw)
