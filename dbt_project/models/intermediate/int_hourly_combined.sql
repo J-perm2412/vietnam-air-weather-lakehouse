@@ -41,8 +41,9 @@ combined AS (
         ) AS ingested_at_utc
     FROM weather AS w
     FULL OUTER JOIN aqi AS a
-        ON w.province_id = a.province_id
-        AND w.observed_at = a.observed_at
+        ON
+            w.province_id = a.province_id
+            AND w.observed_at = a.observed_at
 )
 
 SELECT

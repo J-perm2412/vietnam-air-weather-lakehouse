@@ -1,4 +1,4 @@
-.PHONY: up build down ps logs airflow-logs lint test ingest process dbt-build dbt-docs
+.PHONY: up build down ps logs airflow-logs lint sql-lint test ingest process dbt-build dbt-docs dashboard
 
 up:
 	docker compose up -d
@@ -21,6 +21,9 @@ airflow-logs:
 lint:
 	ruff check .
 
+sql-lint:
+	sqlfluff lint dbt_project/models dbt_project/tests
+
 test:
 	pytest -v
 
@@ -35,3 +38,6 @@ dbt-build:
 
 dbt-docs:
 	dbt docs generate --project-dir dbt_project --profiles-dir dbt_project
+
+dashboard:
+	streamlit run dashboard/app.py

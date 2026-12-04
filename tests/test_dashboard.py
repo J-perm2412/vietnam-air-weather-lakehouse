@@ -1,0 +1,155 @@
+"""Offline unit tests for dashboard Gold data loading and aggregation helpers."""
+
+from __future__ import annotations
+
+import ast
+from datetime import date
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+
+from dashboard.data_loader import (
+    get_hourly_pm25_profile,
+    get_top_and_cleanest_cities,
+    load_gold_tables,
+    summarize_provinces,
+)
+
+
+def _create_sample_gold_parquets(gold_dir: Path) -> None:
+    gold_dir.mkdir(parents=True, exist_ok=True)
+    provinces = pd.DataFrame(
+        [
+            {
+                "province_id": "HN",
+                "province_name": "Ha Noi",
+                "city_center": "Ha Noi",
+                "region": "North",
+                "latitude": 21.0285,
+                "longitude": 105.8542,
+            },
+            {
+                "province_id": "DN",
+                "province_name": "Da Nang",
+                "city_center": "Da Nang",
+                "region": "Central",
+                "latitude": 16.0544,
+                "longitude": 108.2022,
+            },
+        ]
+    )
+    dates = pd.DataFrame(
+        [
+            {
+                "observed_date": date(2026, 12, 3),
+                "date_key": 20261203,
+                "year": 2026,
+                "month": 12,
+                "day": 3,
+                "iso_day_of_week": 4,
+                "is_weekend": False,
+                "season_vn": "Dry",
+            }
+        ]
+    )
+    hourly = pd.DataFrame(
+        [
+            {
+                "observation_id": "HN_2026-12-03 00:00:00",
+                "province_id": "HN",
+                "observed_date": date(2026, 12, 3),
+                "observed_at": "2026-12-03 00:00:00",
+                "observed_hour": 0,
+                "pm2_5": 35.0,
+                "us_aqi": 95.0,
+                "temperature_2m": 22.0,
+                "wind_speed_10m": 4.0,
+                "precipitation": 0.0,
+            },
+            {
+                "observation_id": "DN_2026-12-03 00:00:00",
+                "province_id": "DN",
+                "observed_date": date(2026, 12, 3),
+                "observed_at": "2026-12-03 00:00:00",
+                "observed_hour": 0,
+                "pm2_5": 12.0,
+                "us_aqi": 45.0,
+                "temperature_2m": 25.0,
+                "wind_speed_10m": 9.0,
+                "precipitation": 0.2,
+            },
+        ]
+    )
+    daily = pd.DataFrame(
+        [
+            {
+                "daily_province_id": "2026-12-03_HN",
+                "observed_date": date(2026, 12, 3),
+                "province_id": "HN",
+                "province_name": "Ha Noi",
+                "region": "North",
+                "avg_pm2_5": 35.0,
+                "max_pm2_5": 40.0,
+                "avg_us_aqi": 95.0,
+                "avg_temperature_2m": 22.0,
+                "avg_wind_speed_10m": 4.0,
+                "total_precipitation": 0.0,
+                "corr_wind_pm2_5": -0.45,
+            },
+            {
+                "daily_province_id": "2026-12-03_DN",
+                "observed_date": date(2026, 12, 3),
+                "province_id": "DN",
+                "province_name": "Da Nang",
+                "region": "Central",
+                "avg_pm2_5": 12.0,
+                "max_pm2_5": 15.0,
+                "avg_us_aqi": 45.0,
+                "avg_temperature_2m": 25.0,
+                "avg_wind_speed_10m": 9.0,
+                "total_precipitation": 0.2,
+                "corr_wind_pm2_5": -0.30,
+            },
+        ]
+    )
+
+    provinces.to_parquet(gold_dir / "dim_provinces.parquet", index=False)
+    dates.to_parquet(gold_dir / "dim_date.parquet", index=False)
+    hourly.to_parquet(gold_dir / "fct_air_weather_hourly.parquet", index=False)
+    daily.to_parquet(gold_dir / "mart_daily_city_ranking.parquet", index=False)
+
+
+def test_load_gold_tables_and_aggregations(tmp_path: Path) -> None:
+    _create_sample_gold_parquets(tmp_path / "gold")
+    con = duckdb.connect(":memory:")
+    try:
+        tables = load_gold_tables(con, base_uri=tmp_path.as_posix(), gold_prefix="gold")
+    finally:
+        con.close()
+
+    assert set(tables.keys()) == {
+        "dim_provinces",
+        "dim_date",
+        "fct_air_weather_hourly",
+        "mart_daily_city_ranking",
+    }
+    summary = summarize_provinces(tables["mart_daily_city_ranking"], tables["dim_provinces"])
+    assert list(summary["province_id"]) == ["HN", "DN"]
+    assert summary.loc[0, "latitude"] == 21.0285
+
+    most_polluted, cleanest = get_top_and_cleanest_cities(summary, top_n=1)
+    assert most_polluted.loc[0, "province_id"] == "HN"
+    assert cleanest.loc[0, "province_id"] == "DN"
+
+    hourly_profile = get_hourly_pm25_profile(
+        tables["fct_air_weather_hourly"], tables["dim_provinces"]
+    )
+    assert len(hourly_profile) == 2
+    assert set(hourly_profile["region"]) == {"North", "Central"}
+
+
+def test_dashboard_app_parses_cleanly() -> None:
+    app_path = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
+    source = app_path.read_text(encoding="utf-8")
+    ast.parse(source, filename=str(app_path))

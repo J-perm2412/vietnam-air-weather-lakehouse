@@ -1,6 +1,10 @@
 # Vietnam Air Quality & Weather Data Lakehouse
 
+[![CI](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/truongquoctuan031105-bot/vietnam-air-weather-lakehouse/actions/workflows/ci.yml)
+
 Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại 20 tỉnh/thành phố đại diện của Việt Nam từ [Open-Meteo APIs](https://open-meteo.com/).
+
+Xem chi tiết sơ đồ Star Schema & bảng đánh đổi công nghệ `v1.0 vs v2.0` tại [docs/architecture.md](docs/architecture.md).
 
 Dự án được thiết kế theo lộ trình **2 phiên bản**:
 - **v1.0 (Lightweight Lakehouse):** `Python` + `MinIO` + `DuckDB` + `dbt-duckdb` + `Apache Airflow` + `Streamlit/Metabase` (chạy gọn nhẹ trên máy cá nhân).
@@ -182,6 +186,28 @@ docker compose ps
 
 ---
 
+## Giai đoạn 5 — Dashboard & CI/CD
+
+### 1. Chạy Dashboard Streamlit đọc trực tiếp tầng Gold
+```powershell
+pip install -e ".[dev,dbt,dashboard]"
+streamlit run dashboard/app.py
+```
+Mở trình duyệt tại `http://localhost:8501` để xem 4 biểu đồ tương tác:
+1. Bản đồ AQI & PM2.5 các tỉnh/thành Việt Nam.
+2. Top 10 tỉnh/thành ô nhiễm nhất & sạch nhất.
+3. Diễn biến PM2.5 theo khung giờ (0h–23h) và xu hướng theo ngày.
+4. Tương quan giữa tốc độ gió / lượng mưa và bụi mịn PM2.5.
+
+### 2. Chạy toàn bộ cổng kiểm tra CI tại máy local
+```powershell
+ruff check .
+pytest -v
+sqlfluff lint dbt_project/models dbt_project/tests
+```
+
+---
+
 ## Lộ trình phát triển (Roadmap)
 
 - [x] **Giai đoạn 0:** Khởi tạo cấu trúc repo, cấu hình 20 tỉnh/thành VN, dựng MinIO Object Storage qua Docker Compose.
@@ -189,5 +215,5 @@ docker compose ps
 - [x] **Giai đoạn 2:** Processing — Dùng DuckDB làm phẳng JSON, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, khử trùng lặp sang tầng Silver (Parquet).
 - [x] **Giai đoạn 3:** Data Modeling & Quality — Xây dựng Star Schema tầng Gold với `dbt-duckdb` + viết Data Quality Tests & Data Lineage.
 - [x] **Giai đoạn 4:** Orchestration — Tự động hóa pipeline hằng ngày và chạy bù lịch sử với Apache Airflow.
-- [ ] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
+- [x] **Giai đoạn 5:** Dashboard, CI/CD (`GitHub Actions`: `ruff`, `pytest`, `sqlfluff`) & phát hành `v1.0.0`.
 - [ ] **Giai đoạn 6 (v2.0.0):** Nâng cấp lên Full Lakehouse (`PySpark` + `Apache Iceberg` + `Trino`).

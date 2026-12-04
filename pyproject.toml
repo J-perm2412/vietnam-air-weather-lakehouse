@@ -42,4 +42,4 @@ target-version = "py311"
 testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
-include = ["ingestion*", "processing*"]
+include = ["ingestion*", "processing*", "dashboard*"]
