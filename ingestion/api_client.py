@@ -12,7 +12,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import requests
 
 from ingestion.config import HttpConfig, OpenMeteoConfig, Province
-from ingestion.schemas import OpenMeteoAirQualityResponse, OpenMeteoWeatherResponse
+from ingestion.schemas import (
+    OpenMeteoAirQualityForecastResponse,
+    OpenMeteoAirQualityResponse,
+    OpenMeteoWeatherForecastResponse,
+    OpenMeteoWeatherResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -240,5 +245,95 @@ class OpenMeteoClient:
         items = self._normalize_batch_response(raw, len(provinces))
         return {
             province.province_id: (endpoint, OpenMeteoAirQualityResponse.model_validate(item))
+            for province, item in zip(provinces, items, strict=True)
+        }
+
+    def fetch_weather_forecast(
+        self,
+        province: Province,
+        forecast_days: int | None = None,
+    ) -> tuple[str, OpenMeteoWeatherForecastResponse]:
+        """Fetch multi-day hourly weather forecast for a single province."""
+        days = forecast_days or self.open_meteo_config.forecast_weather_days
+        endpoint = self.open_meteo_config.weather_forecast_url
+        params = {
+            "latitude": province.latitude,
+            "longitude": province.longitude,
+            "hourly": ",".join(self.open_meteo_config.weather_forecast_hourly_variables),
+            "timezone": self.open_meteo_config.timezone,
+            "forecast_days": days,
+        }
+        raw = self._get_json(endpoint, params)
+        return endpoint, OpenMeteoWeatherForecastResponse.model_validate(raw)
+
+    def fetch_weather_forecast_batch(
+        self,
+        provinces: list[Province],
+        forecast_days: int | None = None,
+    ) -> dict[str, tuple[str, OpenMeteoWeatherForecastResponse]]:
+        """Fetch multi-day hourly weather forecasts for multiple provinces in one HTTP call."""
+        if not provinces:
+            return {}
+        days = forecast_days or self.open_meteo_config.forecast_weather_days
+        endpoint = self.open_meteo_config.weather_forecast_url
+        params = {
+            "latitude": ",".join(str(p.latitude) for p in provinces),
+            "longitude": ",".join(str(p.longitude) for p in provinces),
+            "hourly": ",".join(self.open_meteo_config.weather_forecast_hourly_variables),
+            "timezone": self.open_meteo_config.timezone,
+            "forecast_days": days,
+        }
+        raw = self._get_json(endpoint, params)
+        items = self._normalize_batch_response(raw, len(provinces))
+        return {
+            province.province_id: (
+                endpoint,
+                OpenMeteoWeatherForecastResponse.model_validate(item),
+            )
+            for province, item in zip(provinces, items, strict=True)
+        }
+
+    def fetch_aqi_forecast(
+        self,
+        province: Province,
+        forecast_days: int | None = None,
+    ) -> tuple[str, OpenMeteoAirQualityForecastResponse]:
+        """Fetch multi-day hourly AQI forecast for a single province."""
+        days = forecast_days or self.open_meteo_config.forecast_aqi_days
+        endpoint = self.open_meteo_config.air_quality_url
+        params = {
+            "latitude": province.latitude,
+            "longitude": province.longitude,
+            "hourly": ",".join(self.open_meteo_config.air_quality_forecast_hourly_variables),
+            "timezone": self.open_meteo_config.timezone,
+            "forecast_days": days,
+        }
+        raw = self._get_json(endpoint, params)
+        return endpoint, OpenMeteoAirQualityForecastResponse.model_validate(raw)
+
+    def fetch_aqi_forecast_batch(
+        self,
+        provinces: list[Province],
+        forecast_days: int | None = None,
+    ) -> dict[str, tuple[str, OpenMeteoAirQualityForecastResponse]]:
+        """Fetch multi-day hourly AQI forecasts for multiple provinces in one HTTP call."""
+        if not provinces:
+            return {}
+        days = forecast_days or self.open_meteo_config.forecast_aqi_days
+        endpoint = self.open_meteo_config.air_quality_url
+        params = {
+            "latitude": ",".join(str(p.latitude) for p in provinces),
+            "longitude": ",".join(str(p.longitude) for p in provinces),
+            "hourly": ",".join(self.open_meteo_config.air_quality_forecast_hourly_variables),
+            "timezone": self.open_meteo_config.timezone,
+            "forecast_days": days,
+        }
+        raw = self._get_json(endpoint, params)
+        items = self._normalize_batch_response(raw, len(provinces))
+        return {
+            province.province_id: (
+                endpoint,
+                OpenMeteoAirQualityForecastResponse.model_validate(item),
+            )
             for province, item in zip(provinces, items, strict=True)
         }

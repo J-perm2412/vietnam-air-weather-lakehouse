@@ -34,3 +34,37 @@ models:
       - name: observed_date
         tests:
           - not_null
+
+  - name: stg_weather_forecast_hourly
+    description: "Staging view over Silver weather_forecast_hourly Parquet files."
+    columns:
+      - name: forecast_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+      - name: issued_date
+        tests:
+          - not_null
+      - name: forecast_at
+        tests:
+          - not_null
+
+  - name: stg_aqi_forecast_hourly
+    description: "Staging view over Silver aqi_forecast_hourly Parquet files."
+    columns:
+      - name: forecast_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+      - name: issued_date
+        tests:
+          - not_null
+      - name: forecast_at
+        tests:
+          - not_null

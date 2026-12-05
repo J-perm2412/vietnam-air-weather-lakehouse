@@ -12,3 +12,11 @@ sources:
         description: "Hourly air quality observations per province from Open-Meteo."
         meta:
           external_location: "read_parquet('{{ env_var(\"LAKEHOUSE_BASE_URI\", \"s3://\" ~ env_var(\"MINIO_BUCKET\", \"lakehouse\")) }}/silver/aqi_hourly/**/*.parquet', hive_partitioning=true)"
+      - name: weather_forecast_hourly
+        description: "Hourly 7-day weather forecasts per province from Open-Meteo."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"LAKEHOUSE_BASE_URI\", \"s3://\" ~ env_var(\"MINIO_BUCKET\", \"lakehouse\")) }}/silver/weather_forecast_hourly/**/*.parquet', hive_partitioning=true)"
+      - name: aqi_forecast_hourly
+        description: "Hourly 5-day air quality forecasts per province from Open-Meteo."
+        meta:
+          external_location: "read_parquet('{{ env_var(\"LAKEHOUSE_BASE_URI\", \"s3://\" ~ env_var(\"MINIO_BUCKET\", \"lakehouse\")) }}/silver/aqi_forecast_hourly/**/*.parquet', hive_partitioning=true)"

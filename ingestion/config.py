@@ -35,6 +35,26 @@ class OpenMeteoConfig(BaseModel):
     timezone: str = "Asia/Ho_Chi_Minh"
     weather_hourly_variables: list[str]
     air_quality_hourly_variables: list[str]
+    forecast_weather_days: int = 7
+    forecast_aqi_days: int = 5
+    weather_forecast_hourly_variables: list[str] = Field(
+        default_factory=lambda: [
+            "temperature_2m",
+            "relative_humidity_2m",
+            "precipitation_probability",
+            "precipitation",
+            "wind_speed_10m",
+            "weather_code",
+        ]
+    )
+    air_quality_forecast_hourly_variables: list[str] = Field(
+        default_factory=lambda: [
+            "pm2_5",
+            "pm10",
+            "us_aqi",
+            "european_aqi",
+        ]
+    )
 
 
 class HttpConfig(BaseModel):

@@ -15,6 +15,37 @@ GOLD_TABLES = (
     "mart_daily_city_ranking",
 )
 
+FORECAST_GOLD_TABLES = (
+    "fct_weather_forecast_hourly",
+    "mart_forecast_7d_summary",
+    "mart_forecast_accuracy",
+)
+
+WMO_WEATHER_EMOJIS: dict[int, str] = {
+    0: "☀️",
+    1: "⛅",
+    2: "⛅",
+    3: "⛅",
+    45: "🌫️",
+    48: "🌫️",
+    51: "🌦️",
+    53: "🌦️",
+    55: "🌦️",
+    56: "🌦️",
+    57: "🌦️",
+    61: "🌧️",
+    63: "🌧️",
+    65: "🌧️",
+    66: "🌧️",
+    67: "🌧️",
+    80: "🌧️",
+    81: "🌧️",
+    82: "🌧️",
+    95: "⛈️",
+    96: "⛈️",
+    99: "⛈️",
+}
+
 WMO_WEATHER_LABELS: dict[int, str] = {
     0: "Quang đãng",
     1: "Ít / Nhiều mây",
@@ -66,18 +97,28 @@ def load_gold_tables(
         uri = f"{clean_base}/{clean_prefix}/{table}.parquet"
         tables[table] = con.execute(f"SELECT * FROM read_parquet('{uri}')").df()
 
-    if "observed_date" in tables["dim_date"].columns:
-        tables["dim_date"]["observed_date"] = pd.to_datetime(
-            tables["dim_date"]["observed_date"]
-        ).dt.date
-    if "observed_date" in tables["mart_daily_city_ranking"].columns:
-        tables["mart_daily_city_ranking"]["observed_date"] = pd.to_datetime(
-            tables["mart_daily_city_ranking"]["observed_date"]
-        ).dt.date
-    if "observed_date" in tables["fct_air_weather_hourly"].columns:
-        tables["fct_air_weather_hourly"]["observed_date"] = pd.to_datetime(
-            tables["fct_air_weather_hourly"]["observed_date"]
-        ).dt.date
+    for table in FORECAST_GOLD_TABLES:
+        uri = f"{clean_base}/{clean_prefix}/{table}.parquet"
+        try:
+            tables[table] = con.execute(f"SELECT * FROM read_parquet('{uri}')").df()
+        except duckdb.Error:
+            tables[table] = pd.DataFrame()
+
+    date_columns = {
+        "dim_date": ("observed_date",),
+        "mart_daily_city_ranking": ("observed_date",),
+        "fct_air_weather_hourly": ("observed_date",),
+        "fct_weather_forecast_hourly": ("issued_date", "forecast_date"),
+        "mart_forecast_7d_summary": ("issued_date", "forecast_date"),
+        "mart_forecast_accuracy": ("issued_date", "forecast_date"),
+    }
+    for table_name, cols in date_columns.items():
+        df = tables.get(table_name)
+        if df is None or df.empty:
+            continue
+        for col in cols:
+            if col in df.columns:
+                df[col] = pd.to_datetime(df[col]).dt.date
 
     return tables
 
@@ -344,3 +385,80 @@ def summarize_regional_temperature(
         .round(2)
     )
     return summary.sort_values("avg_temp", ascending=False).reset_index(drop=True)
+
+
+def map_wmo_weather_emoji(code: float | None) -> str:
+    """Map an Open-Meteo WMO weather code into a weather emoji."""
+    if code is None or pd.isna(code):
+        return "🌤️"
+    return WMO_WEATHER_EMOJIS.get(int(code), "🌤️")
+
+
+def get_province_7d_forecast(summary_df: pd.DataFrame, province_id: str) -> pd.DataFrame:
+    """Return 7-day forecast summary rows for one province enriched with WMO label/emoji."""
+    if summary_df.empty or "province_id" not in summary_df.columns:
+        return pd.DataFrame()
+
+    prov = summary_df[summary_df["province_id"] == province_id].copy()
+    if prov.empty:
+        return prov
+
+    prov["weather_label"] = prov["dominant_weather_code"].apply(map_wmo_weather_code)
+    prov["weather_emoji"] = prov["dominant_weather_code"].apply(map_wmo_weather_emoji)
+    return prov.sort_values("forecast_date").reset_index(drop=True)
+
+
+def build_actual_vs_forecast_series(
+    hourly_actual_df: pd.DataFrame,
+    hourly_forecast_df: pd.DataFrame,
+    province_id: str,
+    metric: str = "temperature_2m",
+    actual_days: int = 3,
+) -> pd.DataFrame:
+    """Combine recent actual hourly readings with 7-day hourly forecasts for one province."""
+    parts: list[pd.DataFrame] = []
+
+    if (
+        not hourly_actual_df.empty
+        and "province_id" in hourly_actual_df.columns
+        and metric in hourly_actual_df.columns
+    ):
+        act = hourly_actual_df[hourly_actual_df["province_id"] == province_id].copy()
+        if not act.empty:
+            act["timestamp"] = pd.to_datetime(act["observed_at"])
+            max_act_ts = act["timestamp"].max()
+            cutoff = max_act_ts - pd.Timedelta(days=actual_days)
+            act = act[act["timestamp"] >= cutoff]
+            parts.append(
+                pd.DataFrame(
+                    {
+                        "timestamp": act["timestamp"],
+                        "value": act[metric],
+                        "series_type": "Thực đo",
+                    }
+                )
+            )
+
+    if (
+        not hourly_forecast_df.empty
+        and "province_id" in hourly_forecast_df.columns
+        and metric in hourly_forecast_df.columns
+    ):
+        fc = hourly_forecast_df[hourly_forecast_df["province_id"] == province_id].copy()
+        if not fc.empty:
+            fc["timestamp"] = pd.to_datetime(fc["forecast_at"])
+            parts.append(
+                pd.DataFrame(
+                    {
+                        "timestamp": fc["timestamp"],
+                        "value": fc[metric],
+                        "series_type": "Dự báo",
+                    }
+                )
+            )
+
+    if not parts:
+        return pd.DataFrame(columns=["timestamp", "value", "series_type"])
+
+    combined = pd.concat(parts, ignore_index=True).dropna(subset=["value"])
+    return combined.sort_values(["series_type", "timestamp"]).reset_index(drop=True)

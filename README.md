@@ -117,6 +117,9 @@ python -m ingestion.load_bronze --start-date 2026-12-03 --provinces HN,HCM,DN --
 
 # Gộp nhiều tỉnh trong 1 HTTP request (--batch-size mặc định là 10; đặt 1 để gọi từng tỉnh)
 python -m ingestion.load_bronze --start-date 2026-12-03 --batch-size 10
+
+# Thu thập dự báo Thời tiết 7 ngày & AQI 5 ngày tới cho toàn bộ 34 tỉnh/thành
+python -m ingestion.load_forecast --batch-size 10
 ```
 
 Dữ liệu thô được lưu theo phân vùng chuẩn Hive:
@@ -141,6 +144,9 @@ python -m processing.bronze_to_silver
 # Xử lý theo khoảng ngày cụ thể hoặc chỉ định 1 nguồn
 python -m processing.bronze_to_silver --start-date 2026-12-01 --end-date 2026-12-03
 python -m processing.bronze_to_silver --start-date 2026-12-03 --source weather
+
+# Xử lý dữ liệu dự báo sang tầng Silver (tách biệt theo issue_date=YYYY-MM-DD)
+python -m processing.forecast_to_silver
 ```
 
 Dữ liệu sạch tầng Silver được lưu tại:
@@ -170,6 +176,9 @@ Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`
 - `dim_date.parquet`: Chiều thời gian kèm cờ cuối tuần và mùa khô/mưa tại Việt Nam.
 - `fct_air_weather_hourly.parquet`: Bảng fact hợp nhất chỉ số thời tiết & AQI theo giờ/tỉnh.
 - `mart_daily_city_ranking.parquet`: Bảng phân tích theo ngày, xếp hạng ô nhiễm PM2.5 và tương quan gió/mưa.
+- `fct_weather_forecast_hourly.parquet`: Bảng fact dự báo thời tiết 7 ngày & AQI 5 ngày theo giờ.
+- `mart_forecast_7d_summary.parquet`: Tổng hợp dự báo 7 ngày kèm cảnh báo (`Heavy Rain`, `Heat Alert`, `Unhealthy AQI`).
+- `mart_forecast_accuracy.parquet`: Đối chiếu sai số **Dự báo vs Thực đo** (`MAE`, `RMSE`, `Bias`).
 
 ---
 
@@ -196,11 +205,12 @@ docker compose ps
 pip install -e ".[dev,dbt,dashboard]"
 streamlit run dashboard/app.py
 ```
-Mở trình duyệt tại `http://localhost:8501` để khám phá **Dashboard 4 Tab**:
+Mở trình duyệt tại `http://localhost:8501` để khám phá **Dashboard 5 Tab**:
 1. **Tổng quan & Bản đồ:** Bản đồ US AQI & PM2.5 34 tỉnh/thành, Top 10 ô nhiễm/sạch nhất, Donut phân loại AQI và Box plot 4 vùng miền.
 2. **Giờ cao điểm & Xu hướng:** Heatmap `Tỉnh × Khung giờ (0h–23h)` và biểu đồ diễn biến theo giờ/ngày.
 3. **So sánh Tỉnh/Thành:** Chọn đối đầu 2–4 tỉnh với Radar Chart đa chỉ số (PM2.5, PM10, NO2, SO2, O3, CO, Độ ẩm, Gió) & đường diễn biến song song theo giờ.
 4. **Thời tiết & Tương quan:** Giải mã trạng thái thời tiết WMO (`weather_code`), biên độ nhiệt độ min/avg/max theo vùng, và tương quan Pearson Gió/Mưa với PM2.5.
+5. **Dự báo 7 ngày:** Thẻ thời tiết 7 ngày theo tỉnh, đường nối Thực đo → Dự báo, xác suất mưa theo giờ, dự báo PM2.5/AQI 5 ngày, bản đồ dự báo 34 tỉnh và bảng đối chiếu sai số `Forecast vs Actual`.
 
 ### 2. Chạy toàn bộ cổng kiểm tra CI (gồm E2E Bronze → Silver → dbt Gold)
 ```powershell

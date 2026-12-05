@@ -18,6 +18,20 @@ open_meteo:
     - ozone
     - us_aqi
     - european_aqi
+  forecast_weather_days: 7
+  forecast_aqi_days: 5
+  weather_forecast_hourly_variables:
+    - temperature_2m
+    - relative_humidity_2m
+    - precipitation_probability
+    - precipitation
+    - wind_speed_10m
+    - weather_code
+  air_quality_forecast_hourly_variables:
+    - pm2_5
+    - pm10
+    - us_aqi
+    - european_aqi
 
 http:
   timeout_seconds: 30
