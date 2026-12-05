@@ -17,3 +17,20 @@ models:
       - name: observed_date
         tests:
           - not_null
+
+  - name: int_forecast_hourly_combined
+    description: "Combined hourly 7-day weather & 5-day AQI forecasts with AQI thresholds."
+    columns:
+      - name: forecast_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+      - name: issued_date
+        tests:
+          - not_null
+      - name: forecast_at
+        tests:
+          - not_null

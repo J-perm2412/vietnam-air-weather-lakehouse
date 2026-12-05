@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- **7-day Weather & 5-day AQI Forecasting pipeline:**
+  - `ingestion/load_forecast.py` & batch forecast methods (`fetch_weather_forecast_batch`, `fetch_aqi_forecast_batch`) saving raw forecast envelopes partitioned by `issue_date=YYYY-MM-DD`.
+  - `processing/forecast_to_silver.py` flattening hourly forecast arrays with `lead_hours` and deduplication to Silver Parquet.
+  - Gold dbt Star Schema forecast models (`fct_weather_forecast_hourly`, `mart_forecast_7d_summary` with weather alerts, and `mart_forecast_accuracy` computing Forecast vs Actual MAE/RMSE/Bias) + `assert_forecast_ranges.sql`.
+  - Integrated forecast extract & transform tasks into daily Airflow DAG `vn_air_weather_daily`.
+  - Added **Tab 5 (`🔮 Dự báo 7 ngày`)** to Streamlit Dashboard with 7-day city cards, Actual vs Forecast temperature line chart, hourly rain probability, 5-day AQI forecast, 34-province forecast map, and accuracy metrics expander.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

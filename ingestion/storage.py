@@ -21,6 +21,18 @@ def build_bronze_key(prefix: str, source: str, target_date: str, province_id: st
     )
 
 
+def build_forecast_bronze_key(
+    prefix: str,
+    source: str,
+    issued_date: str,
+    province_id: str,
+) -> str:
+    """Build forecast Bronze key `{prefix}/{source}/issue_date=YYYY-MM-DD/{province_id}.json`."""
+    parsed = date.fromisoformat(issued_date)
+    clean_prefix = prefix.strip("/")
+    return f"{clean_prefix}/{source}/issue_date={parsed.isoformat()}/{province_id}.json"
+
+
 class MinioStorage:
     """Thin wrapper over boto3 S3 client for uploading and listing Bronze JSON files."""
 

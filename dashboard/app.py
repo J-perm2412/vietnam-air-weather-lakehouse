@@ -8,11 +8,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard.data_loader import (
+    build_actual_vs_forecast_series,
     build_city_radar_data,
     build_province_hour_heatmap,
     compute_weather_correlations,
     get_aqi_category_distribution,
     get_hourly_pm25_profile,
+    get_province_7d_forecast,
     get_top_and_cleanest_cities,
     load_gold_from_minio,
     summarize_provinces,
@@ -377,8 +379,193 @@ def _render_weather_tab(
     st.plotly_chart(fig_corr, width="stretch")
 
 
+def _render_forecast_tab(
+    provinces_df: pd.DataFrame,
+    hourly_actual_df: pd.DataFrame,
+    hourly_forecast_df: pd.DataFrame,
+    forecast_7d_df: pd.DataFrame,
+    accuracy_df: pd.DataFrame,
+) -> None:
+    if forecast_7d_df.empty or hourly_forecast_df.empty:
+        st.info(
+            "Chưa có dữ liệu dự báo tầng Gold. Hãy chạy:\n\n"
+            "`python -m ingestion.load_forecast` → "
+            "`python -m processing.forecast_to_silver` → `dbt build`"
+        )
+        return
+
+    issued_date = forecast_7d_df["issued_date"].max()
+    st.subheader(f"Dự báo Thời tiết 7 ngày & AQI 5 ngày tới (Phát hành: {issued_date})")
+
+    prov_ids = sorted(forecast_7d_df["province_id"].unique().tolist())
+    name_map = provinces_df.set_index("province_id")["province_name"].to_dict()
+    default_idx = prov_ids.index("HN") if "HN" in prov_ids else 0
+    selected_pid = st.selectbox(
+        "Chọn Tỉnh / Thành phố xem chi tiết dự báo",
+        options=prov_ids,
+        index=default_idx,
+        format_func=lambda pid: f"{name_map.get(pid, pid)} ({pid})",
+    )
+
+    prov_7d = get_province_7d_forecast(forecast_7d_df, selected_pid)
+    if not prov_7d.empty:
+        cols = st.columns(len(prov_7d))
+        for col, (_, row) in zip(cols, prov_7d.iterrows(), strict=True):
+            with col:
+                day_label = pd.Timestamp(row["forecast_date"]).strftime("%d/%m")
+                st.markdown(f"**{day_label}** {row['weather_emoji']}")
+                st.caption(str(row["weather_label"]))
+                st.metric(
+                    "Nhiệt độ",
+                    f"{row['max_temperature_2m']:.0f}°C",
+                    f"Min {row['min_temperature_2m']:.0f}°C",
+                    delta_color="off",
+                )
+                prob = row["max_precipitation_probability"]
+                prob_str = f"{prob:.0f}%" if pd.notna(prob) else "N/A"
+                st.caption(f"💧 Mưa: {prob_str} ({row['total_precipitation']:.1f}mm)")
+                alert = str(row["weather_alert"])
+                if alert != "Normal":
+                    st.warning(alert)
+
+    prov_fc_hourly = hourly_forecast_df[
+        hourly_forecast_df["province_id"] == selected_pid
+    ].sort_values("forecast_at")
+
+    col_c1, col_c2 = st.columns(2)
+    with col_c1:
+        temp_series = build_actual_vs_forecast_series(
+            hourly_actual_df,
+            hourly_forecast_df,
+            selected_pid,
+            metric="temperature_2m",
+            actual_days=3,
+        )
+        if not temp_series.empty:
+            fig_temp_fc = px.line(
+                temp_series,
+                x="timestamp",
+                y="value",
+                color="series_type",
+                line_dash="series_type",
+                title=f"Nhiệt độ Thực đo vs Dự báo — {name_map.get(selected_pid, selected_pid)}",
+                labels={"timestamp": "Thời gian", "value": "Nhiệt độ (°C)", "series_type": "Nguồn"},
+            )
+            st.plotly_chart(fig_temp_fc, width="stretch")
+
+    with col_c2:
+        if not prov_fc_hourly.empty:
+            fig_rain = px.bar(
+                prov_fc_hourly,
+                x="forecast_at",
+                y="precipitation_probability",
+                color="precipitation",
+                color_continuous_scale="Blues",
+                title="Xác suất mưa (%) & Lượng mưa (mm) theo giờ (7 ngày)",
+                labels={
+                    "forecast_at": "Thời gian dự báo",
+                    "precipitation_probability": "Xác suất mưa (%)",
+                    "precipitation": "Mưa (mm)",
+                },
+            )
+            st.plotly_chart(fig_rain, width="stretch")
+
+    aqi_fc_only = prov_fc_hourly.dropna(subset=["pm2_5", "us_aqi"])
+    if not aqi_fc_only.empty:
+        col_a1, col_a2 = st.columns(2)
+        with col_a1:
+            fig_pm_fc = px.line(
+                aqi_fc_only,
+                x="forecast_at",
+                y="pm2_5",
+                markers=False,
+                title="Dự báo bụi mịn PM2.5 (5 ngày tới)",
+                labels={"forecast_at": "Thời gian", "pm2_5": "PM2.5 (µg/m³)"},
+            )
+            st.plotly_chart(fig_pm_fc, width="stretch")
+        with col_a2:
+            fig_aqi_fc = px.line(
+                aqi_fc_only,
+                x="forecast_at",
+                y="us_aqi",
+                title="Dự báo chỉ số US AQI (5 ngày tới)",
+                labels={"forecast_at": "Thời gian", "us_aqi": "US AQI"},
+            )
+            st.plotly_chart(fig_aqi_fc, width="stretch")
+
+    st.subheader("Bản đồ Dự báo 34 Tỉnh / Thành phố")
+    forecast_dates = sorted(forecast_7d_df["forecast_date"].unique().tolist())
+    default_day_idx = 1 if len(forecast_dates) > 1 else 0
+    c_m1, c_m2 = st.columns(2)
+    with c_m1:
+        selected_fc_day = st.selectbox(
+            "Chọn ngày dự báo trên bản đồ",
+            options=forecast_dates,
+            index=default_day_idx,
+        )
+    with c_m2:
+        map_metric = st.selectbox(
+            "Chỉ số hiển thị",
+            options=["max_temperature_2m", "max_precipitation_probability", "avg_us_aqi"],
+            format_func=lambda m: {
+                "max_temperature_2m": "Nhiệt độ Max (°C)",
+                "max_precipitation_probability": "Xác suất mưa Max (%)",
+                "avg_us_aqi": "US AQI trung bình",
+            }[m],
+        )
+
+    day_map_df = (
+        forecast_7d_df[forecast_7d_df["forecast_date"] == selected_fc_day]
+        .merge(
+            provinces_df[["province_id", "latitude", "longitude"]].drop_duplicates("province_id"),
+            on="province_id",
+            how="left",
+        )
+        .dropna(subset=[map_metric, "latitude", "longitude"])
+    )
+    if not day_map_df.empty:
+        fig_fc_map = px.scatter_map(
+            day_map_df,
+            lat="latitude",
+            lon="longitude",
+            color=map_metric,
+            size="max_temperature_2m",
+            hover_name="province_name",
+            hover_data={
+                "region": True,
+                "min_temperature_2m": ":.1f",
+                "max_temperature_2m": ":.1f",
+                "max_precipitation_probability": ":.0f",
+                "total_precipitation": ":.1f",
+                "weather_alert": True,
+                "latitude": False,
+                "longitude": False,
+            },
+            color_continuous_scale="Turbo" if map_metric == "max_temperature_2m" else "YlGnBu",
+            size_max=26,
+            zoom=4.6,
+            center={"lat": 16.0, "lon": 106.5},
+            map_style="open-street-map",
+        )
+        fig_fc_map.update_layout(margin={"r": 0, "t": 10, "l": 0, "b": 0}, height=460)
+        st.plotly_chart(fig_fc_map, width="stretch")
+
+    with st.expander("Đánh giá Độ chính xác Dự báo vs Thực đo (`mart_forecast_accuracy`)"):
+        if accuracy_df.empty:
+            st.info(
+                "Chưa có ngày nào trùng khớp giữa dữ liệu dự báo và thực đo. "
+                "Bảng MAE / RMSE sẽ tự động xuất hiện sau khi các ngày dự báo có dữ liệu thực đo."
+            )
+        else:
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Temp MAE trung bình", f"{accuracy_df['temp_mae'].mean():.2f} °C")
+            m2.metric("Temp RMSE trung bình", f"{accuracy_df['temp_rmse'].mean():.2f} °C")
+            m3.metric("PM2.5 MAE trung bình", f"{accuracy_df['pm25_mae'].mean():.2f} µg/m³")
+            st.dataframe(accuracy_df, width="stretch")
+
+
 def main() -> None:
-    """Render the 4-Tab Streamlit Lakehouse analytics dashboard."""
+    """Render the 5-Tab Streamlit Lakehouse analytics & forecast dashboard."""
     st.title("Vietnam Air Quality & Weather Data Lakehouse (Gold Layer)")
     st.caption(
         "Nguồn: Open-Meteo APIs (34 tỉnh/thành theo NQ 202/2025/QH15) "
@@ -477,12 +664,13 @@ def main() -> None:
         f"{len(filtered_hourly):,} giờ",
     )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
             "🗺️ Tổng quan & Bản đồ",
             "🕒 Giờ cao điểm & Xu hướng",
             "⚔️ So sánh Tỉnh/Thành",
             "🌦️ Thời tiết & Tương quan",
+            "🔮 Dự báo 7 ngày",
         ]
     )
 
@@ -499,6 +687,14 @@ def main() -> None:
     with tab4:
         _render_weather_tab(
             filtered_hourly, filtered_provinces, hourly_with_region, correlations
+        )
+    with tab5:
+        _render_forecast_tab(
+            provinces_df,
+            hourly_df,
+            tables.get("fct_weather_forecast_hourly", pd.DataFrame()),
+            tables.get("mart_forecast_7d_summary", pd.DataFrame()),
+            tables.get("mart_forecast_accuracy", pd.DataFrame()),
         )
 
     with st.expander("Xem bảng dữ liệu Gold (`mart_daily_city_ranking`) & Tải CSV"):

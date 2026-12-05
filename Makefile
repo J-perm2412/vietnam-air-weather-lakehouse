@@ -1,4 +1,4 @@
-.PHONY: up build down ps logs airflow-logs lint sql-lint test ingest process dbt-build dbt-docs dashboard
+.PHONY: up build down ps logs airflow-logs lint sql-lint test ingest ingest-forecast process process-forecast dbt-build dbt-docs dashboard
 
 up:
 	docker compose up -d
@@ -30,8 +30,14 @@ test:
 ingest:
 	python -m ingestion.load_bronze
 
+ingest-forecast:
+	python -m ingestion.load_forecast
+
 process:
 	python -m processing.bronze_to_silver
+
+process-forecast:
+	python -m processing.forecast_to_silver
 
 dbt-build:
 	dbt build --project-dir dbt_project --profiles-dir dbt_project

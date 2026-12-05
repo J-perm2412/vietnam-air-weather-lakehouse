@@ -66,3 +66,57 @@ models:
       - name: daily_pollution_rank
         tests:
           - not_null
+
+  - name: fct_weather_forecast_hourly
+    description: "Latest issued hourly 7-day weather & 5-day AQI forecast fact table."
+    columns:
+      - name: forecast_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_provinces')
+                field: province_id
+      - name: forecast_date
+        tests:
+          - not_null
+
+  - name: mart_forecast_7d_summary
+    description: "Daily 7-day forecast summary and weather alerts per province."
+    columns:
+      - name: daily_forecast_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_provinces')
+                field: province_id
+      - name: weather_alert
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Normal', 'Heavy Rain', 'Heat Alert', 'Unhealthy AQI']
+
+  - name: mart_forecast_accuracy
+    description: "Forecast vs actual accuracy metrics (MAE, RMSE, bias) by issue & target date."
+    columns:
+      - name: accuracy_id
+        tests:
+          - not_null
+          - unique
+      - name: province_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_provinces')
+                field: province_id

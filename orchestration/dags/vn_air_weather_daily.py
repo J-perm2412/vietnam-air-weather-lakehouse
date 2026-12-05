@@ -11,6 +11,7 @@ PIPELINE_PYTHON = "${PIPELINE_VENV}/bin/python"
 DBT_BIN = "${PIPELINE_VENV}/bin/dbt"
 DBT_PROJECT_DIR = "${PROJECT_DIR}/dbt_project"
 TARGET_DATE = "{{ dag_run.conf.get('target_date', ds) }}"
+ISSUE_DATE = "{{ dag_run.conf.get('issue_date', ds) }}"
 
 default_args = {
     "owner": "data-engineering",
@@ -52,6 +53,30 @@ with DAG(
         ),
     )
 
+    extract_weather_forecast = BashOperator(
+        task_id="extract_weather_forecast",
+        bash_command=(
+            f"{PIPELINE_PYTHON} -m ingestion.load_forecast "
+            f"--issue-date {ISSUE_DATE} --source weather_forecast"
+        ),
+    )
+
+    extract_aqi_forecast = BashOperator(
+        task_id="extract_aqi_forecast",
+        bash_command=(
+            f"{PIPELINE_PYTHON} -m ingestion.load_forecast "
+            f"--issue-date {ISSUE_DATE} --source aqi_forecast"
+        ),
+    )
+
+    forecast_to_silver = BashOperator(
+        task_id="forecast_to_silver",
+        bash_command=(
+            f"{PIPELINE_PYTHON} -m processing.forecast_to_silver "
+            f"--issue-date {ISSUE_DATE}"
+        ),
+    )
+
     dbt_seed = BashOperator(
         task_id="dbt_seed",
         bash_command=(
@@ -73,4 +98,6 @@ with DAG(
         ),
     )
 
-    [extract_weather, extract_aqi] >> bronze_to_silver >> dbt_seed >> dbt_run >> dbt_test
+    [extract_weather, extract_aqi] >> bronze_to_silver >> dbt_seed
+    [extract_weather_forecast, extract_aqi_forecast] >> forecast_to_silver >> dbt_seed
+    dbt_seed >> dbt_run >> dbt_test

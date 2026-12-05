@@ -52,6 +52,26 @@ class AirQualityHourlyData(_HourlySeriesMixin):
     european_aqi: list[float | None]
 
 
+class WeatherForecastHourlyData(_HourlySeriesMixin):
+    """Hourly 7-day weather forecast arrays from Open-Meteo Forecast API."""
+
+    temperature_2m: list[float | None]
+    relative_humidity_2m: list[float | None]
+    precipitation_probability: list[float | None]
+    precipitation: list[float | None]
+    wind_speed_10m: list[float | None]
+    weather_code: list[int | None]
+
+
+class AirQualityForecastHourlyData(_HourlySeriesMixin):
+    """Hourly 5-day air quality forecast arrays from Open-Meteo Air Quality API."""
+
+    pm2_5: list[float | None]
+    pm10: list[float | None]
+    us_aqi: list[float | None]
+    european_aqi: list[float | None]
+
+
 class _BaseOpenMeteoResponse(BaseModel):
     """Common top-level metadata from Open-Meteo responses."""
 
@@ -78,6 +98,18 @@ class OpenMeteoAirQualityResponse(_BaseOpenMeteoResponse):
     hourly: AirQualityHourlyData
 
 
+class OpenMeteoWeatherForecastResponse(_BaseOpenMeteoResponse):
+    """Validated Open-Meteo 7-day weather forecast response."""
+
+    hourly: WeatherForecastHourlyData
+
+
+class OpenMeteoAirQualityForecastResponse(_BaseOpenMeteoResponse):
+    """Validated Open-Meteo 5-day air quality forecast response."""
+
+    hourly: AirQualityForecastHourlyData
+
+
 ResponseT = TypeVar("ResponseT", OpenMeteoWeatherResponse, OpenMeteoAirQualityResponse)
 
 
@@ -92,6 +124,20 @@ class BronzeEnvelope(BaseModel):
     ingested_at_utc: str
     api_endpoint: str
     payload: OpenMeteoWeatherResponse | OpenMeteoAirQualityResponse
+
+
+class ForecastBronzeEnvelope(BaseModel):
+    """Envelope stored per `(source, issue_date, province_id)` in MinIO Bronze."""
+
+    source: Literal["weather_forecast", "aqi_forecast"]
+    province_id: str
+    province_name: str
+    region: str
+    issued_date: str
+    issued_at_utc: str
+    forecast_days: int
+    api_endpoint: str
+    payload: OpenMeteoWeatherForecastResponse | OpenMeteoAirQualityForecastResponse
 
 
 def split_response_by_date(response: ResponseT) -> dict[str, ResponseT]:

@@ -7,13 +7,19 @@ from pathlib import Path
 
 DAGS_DIR = Path(__file__).resolve().parents[1] / "orchestration" / "dags"
 
-EXPECTED_TASK_IDS = {
+EXPECTED_BACKFILL_TASK_IDS = {
     "extract_weather",
     "extract_aqi",
     "bronze_to_silver",
     "dbt_seed",
     "dbt_run",
     "dbt_test",
+}
+
+EXPECTED_DAILY_TASK_IDS = EXPECTED_BACKFILL_TASK_IDS | {
+    "extract_weather_forecast",
+    "extract_aqi_forecast",
+    "forecast_to_silver",
 }
 
 
@@ -38,7 +44,7 @@ def test_daily_dag_ast_and_tasks() -> None:
     assert dag_file.exists()
     dag_ids, task_ids = _extract_dag_metadata(dag_file)
     assert dag_ids == {"vn_air_weather_daily"}
-    assert task_ids == EXPECTED_TASK_IDS
+    assert task_ids == EXPECTED_DAILY_TASK_IDS
 
 
 def test_backfill_dag_ast_and_tasks() -> None:
@@ -46,4 +52,4 @@ def test_backfill_dag_ast_and_tasks() -> None:
     assert dag_file.exists()
     dag_ids, task_ids = _extract_dag_metadata(dag_file)
     assert dag_ids == {"vn_air_weather_backfill"}
-    assert task_ids == EXPECTED_TASK_IDS
+    assert task_ids == EXPECTED_BACKFILL_TASK_IDS

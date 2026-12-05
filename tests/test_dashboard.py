@@ -153,12 +153,16 @@ def test_load_gold_tables_and_aggregations(tmp_path: Path) -> None:
     finally:
         con.close()
 
-    assert set(tables.keys()) == {
+    assert {
         "dim_provinces",
         "dim_date",
         "fct_air_weather_hourly",
         "mart_daily_city_ranking",
-    }
+        "fct_weather_forecast_hourly",
+        "mart_forecast_7d_summary",
+        "mart_forecast_accuracy",
+    }.issubset(tables.keys())
+    assert tables["fct_weather_forecast_hourly"].empty
     summary = summarize_provinces(tables["mart_daily_city_ranking"], tables["dim_provinces"])
     assert list(summary["province_id"]) == ["HN", "DN"]
     assert summary.loc[0, "latitude"] == 21.0285

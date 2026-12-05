@@ -16,6 +16,7 @@ from dashboard.data_loader import load_gold_tables
 from ingestion.config import load_provinces
 from processing.bronze_to_silver import process_bronze_to_silver
 from processing.duckdb_client import create_duckdb_connection
+from processing.forecast_to_silver import process_forecast_to_silver
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DBT_PROJECT_DIR = PROJECT_ROOT / "dbt_project"
@@ -106,6 +107,73 @@ def _seed_24h_bronze_dataset(base_dir: Path, target_date: str) -> None:
         )
         (aqi_dir / f"{prov.province_id}.json").write_text(json.dumps(aqi_env), encoding="utf-8")
 
+        fc_times = [
+            f"2026-12-03T{hour:02d}:00" for hour in range(24)
+        ] + [
+            f"2026-12-04T{hour:02d}:00" for hour in range(24)
+        ]
+        fc_w_dir = base_dir / "bronze" / "weather_forecast" / f"issue_date={target_date}"
+        fc_a_dir = base_dir / "bronze" / "aqi_forecast" / f"issue_date={target_date}"
+        fc_w_dir.mkdir(parents=True, exist_ok=True)
+        fc_a_dir.mkdir(parents=True, exist_ok=True)
+
+        fc_weather_env = {
+            "source": "weather_forecast",
+            "province_id": prov.province_id,
+            "province_name": prov.province_name,
+            "region": prov.region,
+            "issued_date": target_date,
+            "issued_at_utc": "2026-12-03T01:00:00+00:00",
+            "forecast_days": 2,
+            "api_endpoint": "https://api.open-meteo.com/v1/forecast",
+            "payload": {
+                "latitude": prov.latitude,
+                "longitude": prov.longitude,
+                "utc_offset_seconds": 25200,
+                "timezone": "Asia/Ho_Chi_Minh",
+                "hourly_units": {"time": "iso8601"},
+                "hourly": {
+                    "time": fc_times,
+                    "temperature_2m": [22.5 + (h % 6) + idx * 0.1 for h in range(48)],
+                    "relative_humidity_2m": [76.0 + (h % 10) for h in range(48)],
+                    "precipitation_probability": [20.0 + (h % 50) for h in range(48)],
+                    "precipitation": [0.0 if h % 4 else 0.4 for h in range(48)],
+                    "wind_speed_10m": [3.5 + (h % 5) for h in range(48)],
+                    "weather_code": [2 for _ in range(48)],
+                },
+            },
+        }
+        fc_aqi_env = {
+            "source": "aqi_forecast",
+            "province_id": prov.province_id,
+            "province_name": prov.province_name,
+            "region": prov.region,
+            "issued_date": target_date,
+            "issued_at_utc": "2026-12-03T01:00:00+00:00",
+            "forecast_days": 2,
+            "api_endpoint": "https://air-quality-api.open-meteo.com/v1/air-quality",
+            "payload": {
+                "latitude": prov.latitude,
+                "longitude": prov.longitude,
+                "utc_offset_seconds": 25200,
+                "timezone": "Asia/Ho_Chi_Minh",
+                "hourly_units": {"time": "iso8601"},
+                "hourly": {
+                    "time": fc_times,
+                    "pm2_5": [21.0 + idx + (h % 5) for h in range(48)],
+                    "pm10": [31.0 + idx for h in range(48)],
+                    "us_aqi": [72.0 + idx for h in range(48)],
+                    "european_aqi": [42.0 + idx for h in range(48)],
+                },
+            },
+        }
+        (fc_w_dir / f"{prov.province_id}.json").write_text(
+            json.dumps(fc_weather_env), encoding="utf-8"
+        )
+        (fc_a_dir / f"{prov.province_id}.json").write_text(
+            json.dumps(fc_aqi_env), encoding="utf-8"
+        )
+
 
 def test_e2e_bronze_silver_dbt_gold_pipeline(tmp_path: Path) -> None:
     target_day = date(2026, 12, 3)
@@ -120,11 +188,19 @@ def test_e2e_bronze_silver_dbt_gold_pipeline(tmp_path: Path) -> None:
             con=con,
             base_uri=tmp_path.as_posix(),
         )
+        fc_summary = process_forecast_to_silver(
+            issued_date=target_day,
+            sources=["weather_forecast", "aqi_forecast"],
+            con=con,
+            base_uri=tmp_path.as_posix(),
+        )
     finally:
         con.close()
 
     assert not silver_summary.errors
     assert len(silver_summary.results) == 2
+    assert not fc_summary.errors
+    assert len(fc_summary.results) == 2
 
     gold_dir = tmp_path / "gold"
     gold_dir.mkdir(parents=True, exist_ok=True)
@@ -171,3 +247,7 @@ def test_e2e_bronze_silver_dbt_gold_pipeline(tmp_path: Path) -> None:
     assert len(gold_tables["dim_date"]) == 1
     assert len(gold_tables["fct_air_weather_hourly"]) == 816
     assert len(gold_tables["mart_daily_city_ranking"]) == 34
+    assert len(gold_tables["fct_weather_forecast_hourly"]) == 1632
+    assert len(gold_tables["mart_forecast_7d_summary"]) == 68
+    assert len(gold_tables["mart_forecast_accuracy"]) == 34
+    assert (gold_tables["mart_forecast_accuracy"]["temp_mae"] >= 0).all()
