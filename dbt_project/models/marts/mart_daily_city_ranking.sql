@@ -26,9 +26,7 @@ WITH daily_agg AS (
         ROUND(AVG(f.dust), 2) AS avg_dust,
         ROUND(AVG(f.pm25_to_pm10_ratio), 3) AS avg_pm25_to_pm10_ratio,
         ROUND(AVG(f.outdoor_activity_score), 1) AS avg_outdoor_score,
-        CAST(
-            SUM(CASE WHEN f.is_muggy_humid THEN 1 ELSE 0 END) AS INTEGER
-        ) AS muggy_hours,
+        CAST(SUM(CASE WHEN f.is_muggy_humid THEN 1 ELSE 0 END) AS INTEGER) AS muggy_hours,
         ROUND(CORR(f.wind_speed_10m, f.pm2_5), 4) AS corr_wind_pm2_5,
         ROUND(CORR(f.precipitation, f.pm2_5), 4) AS corr_precip_pm2_5,
         ROUND(CORR(f.surface_pressure, f.pm2_5), 4) AS corr_pressure_pm2_5,
