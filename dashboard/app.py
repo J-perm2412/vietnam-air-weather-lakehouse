@@ -14,7 +14,7 @@ _PROJECT_ROOT = str(Path(__file__).resolve().parents[1])
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-from dashboard.data_loader import (  # noqa: E402
+from dashboard.data_loader import (
     build_actual_vs_forecast_series,
     build_city_radar_data,
     build_pollution_wind_rose,
