@@ -16,5 +16,6 @@ SELECT
     pm2_5,
     pm10,
     us_aqi,
-    european_aqi
+    european_aqi,
+    uv_index
 FROM {{ source('silver', 'aqi_forecast_hourly') }}

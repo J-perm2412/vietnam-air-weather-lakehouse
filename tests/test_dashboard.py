@@ -11,13 +11,16 @@ import pandas as pd
 
 from dashboard.data_loader import (
     build_city_radar_data,
+    build_pollution_wind_rose,
     build_province_hour_heatmap,
     compute_weather_correlations,
+    degrees_to_compass,
     get_aqi_category_distribution,
     get_hourly_pm25_profile,
     get_top_and_cleanest_cities,
     load_gold_tables,
     map_wmo_weather_code,
+    summarize_comfort_and_muggy,
     summarize_provinces,
     summarize_regional_temperature,
     summarize_weather_conditions,
@@ -211,6 +214,73 @@ def test_load_gold_tables_and_aggregations(tmp_path: Path) -> None:
     )
     assert set(reg_temp["region"]) == {"North", "Central"}
     assert reg_temp.loc[reg_temp["region"] == "Central", "total_precip"].iloc[0] == 0.2
+
+
+def test_extended_dashboard_helpers() -> None:
+    assert degrees_to_compass(0.0) == "N"
+    assert degrees_to_compass(45.0) == "NE"
+    assert degrees_to_compass(225.0) == "SW"
+    assert degrees_to_compass(350.0) == "N"
+    assert degrees_to_compass(None) is None
+
+    provinces = pd.DataFrame(
+        [
+            {"province_id": "HN", "region": "North"},
+            {"province_id": "DN", "region": "Central"},
+        ]
+    )
+    hourly = pd.DataFrame(
+        [
+            {
+                "province_id": "HN",
+                "pm2_5": 40.0,
+                "wind_speed_10m": 3.0,
+                "precipitation": 0.0,
+                "wind_direction_10m": 45.0,
+                "surface_pressure": 1018.0,
+                "uv_index": 2.0,
+                "ozone": 30.0,
+                "temperature_2m": 20.0,
+                "apparent_temperature": 21.0,
+                "dew_point_2m": 18.5,
+                "is_muggy_humid": True,
+                "outdoor_activity_score": 65.0,
+                "pm25_to_pm10_ratio": 0.72,
+            },
+            {
+                "province_id": "DN",
+                "pm2_5": 15.0,
+                "wind_speed_10m": 8.0,
+                "precipitation": 0.5,
+                "wind_direction_10m": 135.0,
+                "surface_pressure": 1010.0,
+                "uv_index": 7.0,
+                "ozone": 60.0,
+                "temperature_2m": 28.0,
+                "apparent_temperature": 31.0,
+                "dew_point_2m": 22.0,
+                "is_muggy_humid": False,
+                "outdoor_activity_score": 82.0,
+                "pm25_to_pm10_ratio": 0.48,
+            },
+        ]
+    )
+
+    rose = build_pollution_wind_rose(hourly)
+    assert list(rose["wind_compass_dir"]) == ["NE", "SE"]
+    assert list(rose["avg_pm2_5"]) == [40.0, 15.0]
+    assert build_pollution_wind_rose(hourly.drop(columns=["wind_direction_10m"])).empty
+
+    comfort = summarize_comfort_and_muggy(hourly, provinces)
+    assert len(comfort) == 2
+    north_row = comfort[comfort["region"] == "North"].iloc[0]
+    assert north_row["muggy_hours"] == 1
+    assert north_row["heat_gap"] == 1.0
+    assert north_row["avg_outdoor_score"] == 65.0
+
+    corrs = compute_weather_correlations(hourly)
+    assert corrs["pressure_vs_pm25"] == 1.0
+    assert corrs["uv_vs_ozone"] == 1.0
 
 
 def test_dashboard_app_parses_cleanly() -> None:

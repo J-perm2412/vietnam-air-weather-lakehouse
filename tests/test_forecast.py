@@ -269,3 +269,86 @@ def test_dashboard_forecast_helpers_and_cli_validation() -> None:
     series = build_actual_vs_forecast_series(actual_df, forecast_df, "HN", metric="temperature_2m")
     assert set(series["series_type"]) == {"Thực đo", "Dự báo"}
     assert len(series) == 2
+
+
+def test_forecast_extended_fields_and_schema_evolution(tmp_path: Path) -> None:
+    w_old = _weather_forecast_json()
+    w_new = _weather_forecast_json(temp_offset=5.0)
+    w_new["hourly"].update(
+        {
+            "apparent_temperature": [27.0, 28.0],
+            "dew_point_2m": [22.0, 22.5],
+            "wind_direction_10m": [90.0, 110.0],
+            "surface_pressure": [1010.0, 1010.5],
+            "cloud_cover": [30.0, 40.0],
+        }
+    )
+    a_new = _aqi_forecast_json()
+    a_new["hourly"]["uv_index"] = [1.5, 6.2]
+
+    assert OpenMeteoWeatherForecastResponse.model_validate(w_new).hourly.wind_direction_10m == [
+        90.0,
+        110.0,
+    ]
+    assert OpenMeteoAirQualityForecastResponse.model_validate(a_new).hourly.uv_index == [1.5, 6.2]
+
+    w_dir = tmp_path / "bronze" / "weather_forecast" / "issue_date=2026-12-06"
+    a_dir = tmp_path / "bronze" / "aqi_forecast" / "issue_date=2026-12-06"
+    w_dir.mkdir(parents=True, exist_ok=True)
+    a_dir.mkdir(parents=True, exist_ok=True)
+
+    for pid, payload in [("HN", w_old), ("HCM", w_new)]:
+        env = {
+            "source": "weather_forecast",
+            "province_id": pid,
+            "province_name": pid,
+            "region": "North" if pid == "HN" else "South",
+            "issued_date": "2026-12-06",
+            "issued_at_utc": "2026-12-06T01:00:00+00:00",
+            "forecast_days": 7,
+            "api_endpoint": "https://api.open-meteo.com/v1/forecast",
+            "payload": payload,
+        }
+        (w_dir / f"{pid}.json").write_text(json.dumps(env), encoding="utf-8")
+
+    a_env = {
+        "source": "aqi_forecast",
+        "province_id": "HCM",
+        "province_name": "HCM",
+        "region": "South",
+        "issued_date": "2026-12-06",
+        "issued_at_utc": "2026-12-06T01:00:00+00:00",
+        "forecast_days": 5,
+        "api_endpoint": "https://air-quality-api.open-meteo.com/v1/air-quality",
+        "payload": a_new,
+    }
+    (a_dir / "HCM.json").write_text(json.dumps(a_env), encoding="utf-8")
+
+    con = create_duckdb_connection(minio_config=None)
+    try:
+        summary = process_forecast_to_silver(
+            issued_date=date(2026, 12, 6),
+            sources=["weather_forecast", "aqi_forecast"],
+            con=con,
+            base_uri=tmp_path.as_posix(),
+        )
+        assert not summary.errors
+        w_rows = con.execute(
+            f"SELECT province_id, apparent_temperature, wind_direction_10m "
+            f"FROM read_parquet('{summary.results[0].output_uri}') "
+            "ORDER BY province_id, forecast_at"
+        ).fetchall()
+        a_rows = con.execute(
+            f"SELECT uv_index FROM read_parquet('{summary.results[1].output_uri}') "
+            "ORDER BY forecast_at"
+        ).fetchall()
+    finally:
+        con.close()
+
+    assert w_rows == [
+        ("HCM", 27.0, 90.0),
+        ("HCM", 28.0, 110.0),
+        ("HN", None, None),
+        ("HN", None, None),
+    ]
+    assert a_rows == [(1.5,), (6.2,)]

@@ -104,7 +104,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['Normal', 'Heavy Rain', 'Heat Alert', 'Unhealthy AQI']
+                values: ['Normal', 'Heavy Rain', 'Heat Alert', 'Unhealthy AQI', 'High UV']
 
   - name: mart_forecast_accuracy
     description: "Forecast vs actual accuracy metrics (MAE, RMSE, bias) by issue & target date."

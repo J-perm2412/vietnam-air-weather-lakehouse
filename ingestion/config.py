@@ -45,6 +45,11 @@ class OpenMeteoConfig(BaseModel):
             "precipitation",
             "wind_speed_10m",
             "weather_code",
+            "apparent_temperature",
+            "dew_point_2m",
+            "wind_direction_10m",
+            "surface_pressure",
+            "cloud_cover",
         ]
     )
     air_quality_forecast_hourly_variables: list[str] = Field(
@@ -53,6 +58,7 @@ class OpenMeteoConfig(BaseModel):
             "pm10",
             "us_aqi",
             "european_aqi",
+            "uv_index",
         ]
     )
 

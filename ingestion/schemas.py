@@ -22,6 +22,8 @@ class _HourlySeriesMixin(BaseModel):
             if field_name == "time":
                 continue
             values = getattr(self, field_name)
+            if values is None:
+                continue
             if len(values) != n:
                 raise ValueError(
                     f"hourly.{field_name} length ({len(values)}) does not match time length ({n})"
@@ -37,6 +39,11 @@ class WeatherHourlyData(_HourlySeriesMixin):
     precipitation: list[float | None]
     wind_speed_10m: list[float | None]
     weather_code: list[int | None]
+    apparent_temperature: list[float | None] | None = None
+    dew_point_2m: list[float | None] | None = None
+    wind_direction_10m: list[float | None] | None = None
+    surface_pressure: list[float | None] | None = None
+    cloud_cover: list[float | None] | None = None
 
 
 class AirQualityHourlyData(_HourlySeriesMixin):
@@ -50,6 +57,8 @@ class AirQualityHourlyData(_HourlySeriesMixin):
     ozone: list[float | None]
     us_aqi: list[float | None]
     european_aqi: list[float | None]
+    uv_index: list[float | None] | None = None
+    dust: list[float | None] | None = None
 
 
 class WeatherForecastHourlyData(_HourlySeriesMixin):
@@ -61,6 +70,11 @@ class WeatherForecastHourlyData(_HourlySeriesMixin):
     precipitation: list[float | None]
     wind_speed_10m: list[float | None]
     weather_code: list[int | None]
+    apparent_temperature: list[float | None] | None = None
+    dew_point_2m: list[float | None] | None = None
+    wind_direction_10m: list[float | None] | None = None
+    surface_pressure: list[float | None] | None = None
+    cloud_cover: list[float | None] | None = None
 
 
 class AirQualityForecastHourlyData(_HourlySeriesMixin):
@@ -70,6 +84,7 @@ class AirQualityForecastHourlyData(_HourlySeriesMixin):
     pm10: list[float | None]
     us_aqi: list[float | None]
     european_aqi: list[float | None]
+    uv_index: list[float | None] | None = None
 
 
 class _BaseOpenMeteoResponse(BaseModel):
@@ -152,9 +167,10 @@ def split_response_by_date(response: ResponseT) -> dict[str, ResponseT]:
 
     daily_responses: dict[str, ResponseT] = {}
     for day_str, idxs in sorted(indices_by_date.items()):
-        sliced_hourly = {
-            field: [getattr(response.hourly, field)[i] for i in idxs] for field in hourly_fields
-        }
+        sliced_hourly: dict[str, list | None] = {}
+        for field in hourly_fields:
+            values = getattr(response.hourly, field)
+            sliced_hourly[field] = None if values is None else [values[i] for i in idxs]
         daily_responses[day_str] = type(response)(
             **base_data,
             hourly=hourly_cls(**sliced_hourly),

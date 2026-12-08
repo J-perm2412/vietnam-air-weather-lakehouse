@@ -17,5 +17,7 @@ SELECT
     ozone,
     us_aqi,
     european_aqi,
+    uv_index,
+    dust,
     ingested_at_utc
 FROM {{ source('silver', 'aqi_hourly') }}

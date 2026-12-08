@@ -82,6 +82,16 @@ RADAR_METRIC_LABELS: dict[str, str] = {
     "wind_speed_10m": "Tốc độ gió",
 }
 
+COMPASS_ORDER: tuple[str, ...] = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+
+def degrees_to_compass(deg: float | None) -> str | None:
+    """Convert wind bearing in degrees (0-360) into an 8-point compass direction."""
+    if deg is None or pd.isna(deg):
+        return None
+    idx = int(((float(deg) % 360.0) + 22.5) // 45.0) % 8
+    return COMPASS_ORDER[idx]
+
 
 def load_gold_tables(
     con: duckdb.DuckDBPyConnection,
@@ -143,17 +153,29 @@ def summarize_provinces(
     if daily_df.empty:
         return pd.DataFrame()
 
+    agg_spec: dict[str, tuple[str, str]] = {
+        "avg_pm2_5": ("avg_pm2_5", "mean"),
+        "max_pm2_5": ("max_pm2_5", "max"),
+        "avg_us_aqi": ("avg_us_aqi", "mean"),
+        "avg_temperature_2m": ("avg_temperature_2m", "mean"),
+        "avg_wind_speed_10m": ("avg_wind_speed_10m", "mean"),
+        "total_precipitation": ("total_precipitation", "sum"),
+        "corr_wind_pm2_5": ("corr_wind_pm2_5", "mean"),
+    }
+    optional_aggs: dict[str, tuple[str, str]] = {
+        "avg_apparent_temperature": ("avg_apparent_temperature", "mean"),
+        "avg_outdoor_score": ("avg_outdoor_score", "mean"),
+        "max_uv_index": ("max_uv_index", "max"),
+        "avg_pm25_to_pm10_ratio": ("avg_pm25_to_pm10_ratio", "mean"),
+        "muggy_hours": ("muggy_hours", "sum"),
+    }
+    for out_col, (src_col, func) in optional_aggs.items():
+        if src_col in daily_df.columns:
+            agg_spec[out_col] = (src_col, func)
+
     grouped = (
         daily_df.groupby(["province_id", "province_name", "region"], as_index=False)
-        .agg(
-            avg_pm2_5=("avg_pm2_5", "mean"),
-            max_pm2_5=("max_pm2_5", "max"),
-            avg_us_aqi=("avg_us_aqi", "mean"),
-            avg_temperature_2m=("avg_temperature_2m", "mean"),
-            avg_wind_speed_10m=("avg_wind_speed_10m", "mean"),
-            total_precipitation=("total_precipitation", "sum"),
-            corr_wind_pm2_5=("corr_wind_pm2_5", "mean"),
-        )
+        .agg(**agg_spec)
         .round(2)
     )
 
@@ -225,25 +247,127 @@ def get_aqi_category_distribution(hourly_df: pd.DataFrame) -> pd.DataFrame:
     return counts.sort_values("hours_count", ascending=False).reset_index(drop=True)
 
 
+def _pearson_corr(df: pd.DataFrame, col_a: str, col_b: str) -> float | None:
+    """Compute Pearson correlation between two DataFrame columns if sufficient variance."""
+    if col_a not in df.columns or col_b not in df.columns:
+        return None
+    pair = df[[col_a, col_b]].dropna()
+    if len(pair) < 2 or pair[col_a].nunique() <= 1 or pair[col_b].nunique() <= 1:
+        return None
+    val = pair[col_a].corr(pair[col_b])
+    return None if pd.isna(val) else round(float(val), 3)
+
+
 def compute_weather_correlations(hourly_df: pd.DataFrame) -> dict[str, float | None]:
-    """Compute overall Pearson correlations between wind/precipitation and PM2.5."""
-    correlations: dict[str, float | None] = {"wind_vs_pm25": None, "precip_vs_pm25": None}
+    """Compute Pearson correlations across meteorological and air quality pairs."""
+    correlations: dict[str, float | None] = {
+        "wind_vs_pm25": None,
+        "precip_vs_pm25": None,
+        "pressure_vs_pm25": None,
+        "uv_vs_ozone": None,
+    }
     if hourly_df.empty:
         return correlations
 
-    wind_pair = hourly_df[["wind_speed_10m", "pm2_5"]].dropna()
-    if len(wind_pair) >= 2 and wind_pair["wind_speed_10m"].nunique() > 1:
-        correlations["wind_vs_pm25"] = round(
-            float(wind_pair["wind_speed_10m"].corr(wind_pair["pm2_5"])), 3
-        )
-
-    precip_pair = hourly_df[["precipitation", "pm2_5"]].dropna()
-    if len(precip_pair) >= 2 and precip_pair["precipitation"].nunique() > 1:
-        correlations["precip_vs_pm25"] = round(
-            float(precip_pair["precipitation"].corr(precip_pair["pm2_5"])), 3
-        )
-
+    correlations["wind_vs_pm25"] = _pearson_corr(hourly_df, "wind_speed_10m", "pm2_5")
+    correlations["precip_vs_pm25"] = _pearson_corr(hourly_df, "precipitation", "pm2_5")
+    correlations["pressure_vs_pm25"] = _pearson_corr(hourly_df, "surface_pressure", "pm2_5")
+    correlations["uv_vs_ozone"] = _pearson_corr(hourly_df, "uv_index", "ozone")
     return correlations
+
+
+def build_pollution_wind_rose(
+    hourly_df: pd.DataFrame,
+    province_id: str | None = None,
+) -> pd.DataFrame:
+    """Aggregate hourly observations by 8-point wind direction for Wind Rose plotting."""
+    if hourly_df.empty:
+        return pd.DataFrame()
+
+    work = hourly_df.copy()
+    if province_id and province_id != "ALL" and "province_id" in work.columns:
+        work = work[work["province_id"] == province_id]
+    if work.empty:
+        return pd.DataFrame()
+
+    if "wind_compass_dir" in work.columns and work["wind_compass_dir"].notna().any():
+        work["wind_dir"] = work["wind_compass_dir"]
+    elif "wind_direction_10m" in work.columns:
+        work["wind_dir"] = work["wind_direction_10m"].apply(degrees_to_compass)
+    else:
+        return pd.DataFrame()
+
+    work = work.dropna(subset=["wind_dir"])
+    if work.empty:
+        return pd.DataFrame()
+
+    grouped = (
+        work.groupby("wind_dir", as_index=False)
+        .agg(
+            hours_count=("wind_dir", "size"),
+            avg_pm2_5=("pm2_5", "mean"),
+            avg_wind_speed_10m=("wind_speed_10m", "mean"),
+        )
+        .rename(columns={"wind_dir": "wind_compass_dir"})
+        .round(2)
+    )
+    order_map = {direction: idx for idx, direction in enumerate(COMPASS_ORDER)}
+    grouped["_order"] = grouped["wind_compass_dir"].map(lambda d: order_map.get(d, 99))
+    grouped = grouped.sort_values("_order").drop(columns=["_order"]).reset_index(drop=True)
+    return grouped
+
+
+def summarize_comfort_and_muggy(
+    hourly_df: pd.DataFrame,
+    provinces_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Aggregate heat index gap, dew point, muggy hours, and outdoor score per region."""
+    if hourly_df.empty or "province_id" not in hourly_df.columns:
+        return pd.DataFrame()
+
+    regions = provinces_df[["province_id", "region"]].drop_duplicates(subset=["province_id"])
+    enriched = hourly_df.merge(regions, on="province_id", how="inner")
+    if enriched.empty:
+        return pd.DataFrame()
+
+    agg_spec: dict[str, tuple[str, object]] = {
+        "avg_temp": ("temperature_2m", "mean"),
+    }
+    if "apparent_temperature" in enriched.columns:
+        agg_spec["avg_apparent_temp"] = ("apparent_temperature", "mean")
+    if "dew_point_2m" in enriched.columns:
+        agg_spec["avg_dew_point"] = ("dew_point_2m", "mean")
+    if "is_muggy_humid" in enriched.columns:
+        enriched["_muggy_int"] = enriched["is_muggy_humid"].fillna(False).astype(int)
+        agg_spec["muggy_hours"] = ("_muggy_int", "sum")
+    if "outdoor_activity_score" in enriched.columns:
+        agg_spec["avg_outdoor_score"] = ("outdoor_activity_score", "mean")
+    if "pm25_to_pm10_ratio" in enriched.columns:
+        agg_spec["avg_pm25_pm10_ratio"] = ("pm25_to_pm10_ratio", "mean")
+
+    summary = enriched.groupby("region", as_index=False).agg(**agg_spec)
+    if "avg_apparent_temp" in summary.columns:
+        summary["heat_gap"] = (summary["avg_apparent_temp"] - summary["avg_temp"]).round(2)
+    else:
+        summary["avg_apparent_temp"] = float("nan")
+        summary["heat_gap"] = float("nan")
+
+    for col in ("avg_dew_point", "avg_outdoor_score", "avg_pm25_pm10_ratio"):
+        if col not in summary.columns:
+            summary[col] = float("nan")
+    if "muggy_hours" not in summary.columns:
+        summary["muggy_hours"] = 0
+
+    for col in (
+        "avg_temp",
+        "avg_apparent_temp",
+        "heat_gap",
+        "avg_dew_point",
+        "avg_outdoor_score",
+    ):
+        summary[col] = summary[col].round(2)
+    summary["avg_pm25_pm10_ratio"] = summary["avg_pm25_pm10_ratio"].round(3)
+    return summary.sort_values("avg_temp", ascending=False).reset_index(drop=True)
 
 
 def map_wmo_weather_code(code: float | None) -> str:

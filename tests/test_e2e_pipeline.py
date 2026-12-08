@@ -72,6 +72,11 @@ def _seed_24h_bronze_dataset(base_dir: Path, target_date: str) -> None:
                     "precipitation": [0.0 if h % 4 else 0.5 for h in range(24)],
                     "wind_speed_10m": [3.0 + (h % 5) for h in range(24)],
                     "weather_code": [2 for _ in range(24)],
+                    "apparent_temperature": [23.5 + (h % 6) + idx * 0.1 for h in range(24)],
+                    "dew_point_2m": [19.0 + (h % 4) for h in range(24)],
+                    "wind_direction_10m": [float((h * 30) % 360) for h in range(24)],
+                    "surface_pressure": [1012.0 + (h % 3) for h in range(24)],
+                    "cloud_cover": [30.0 + (h % 40) for h in range(24)],
                 },
             },
         }
@@ -96,9 +101,11 @@ def _seed_24h_bronze_dataset(base_dir: Path, target_date: str) -> None:
                     "carbon_monoxide": [500.0 for _ in range(24)],
                     "nitrogen_dioxide": [20.0 for _ in range(24)],
                     "sulphur_dioxide": [10.0 for _ in range(24)],
-                    "ozone": [35.0 for _ in range(24)],
+                    "ozone": [35.0 + (h % 12) for h in range(24)],
                     "us_aqi": [70.0 + idx for _ in range(24)],
                     "european_aqi": [40.0 + idx for _ in range(24)],
+                    "uv_index": [max(0.0, float(8 - abs(12 - h))) for h in range(24)],
+                    "dust": [10.0 + (h % 5) for h in range(24)],
                 },
             },
         }
@@ -140,6 +147,11 @@ def _seed_24h_bronze_dataset(base_dir: Path, target_date: str) -> None:
                     "precipitation": [0.0 if h % 4 else 0.4 for h in range(48)],
                     "wind_speed_10m": [3.5 + (h % 5) for h in range(48)],
                     "weather_code": [2 for _ in range(48)],
+                    "apparent_temperature": [24.0 + (h % 6) + idx * 0.1 for h in range(48)],
+                    "dew_point_2m": [19.5 + (h % 4) for h in range(48)],
+                    "wind_direction_10m": [float((h * 30) % 360) for h in range(48)],
+                    "surface_pressure": [1011.5 + (h % 3) for h in range(48)],
+                    "cloud_cover": [35.0 + (h % 30) for h in range(48)],
                 },
             },
         }
@@ -164,6 +176,7 @@ def _seed_24h_bronze_dataset(base_dir: Path, target_date: str) -> None:
                     "pm10": [31.0 + idx for h in range(48)],
                     "us_aqi": [72.0 + idx for h in range(48)],
                     "european_aqi": [42.0 + idx for h in range(48)],
+                    "uv_index": [max(0.0, float(8 - abs(12 - (h % 24)))) for h in range(48)],
                 },
             },
         }
@@ -251,3 +264,24 @@ def test_e2e_bronze_silver_dbt_gold_pipeline(tmp_path: Path) -> None:
     assert len(gold_tables["mart_forecast_7d_summary"]) == 68
     assert len(gold_tables["mart_forecast_accuracy"]) == 34
     assert (gold_tables["mart_forecast_accuracy"]["temp_mae"] >= 0).all()
+
+    hourly_gold = gold_tables["fct_air_weather_hourly"]
+    for col in (
+        "wind_compass_dir",
+        "dew_point_spread",
+        "pm25_to_pm10_ratio",
+        "pm25_rolling_24h",
+        "outdoor_activity_score",
+    ):
+        assert col in hourly_gold.columns
+        assert hourly_gold[col].notna().all()
+
+    daily_gold = gold_tables["mart_daily_city_ranking"]
+    for col in ("avg_outdoor_score", "max_uv_index", "avg_apparent_temperature"):
+        assert col in daily_gold.columns
+        assert daily_gold[col].notna().all()
+
+    fc_7d_gold = gold_tables["mart_forecast_7d_summary"]
+    for col in ("max_uv_index", "max_apparent_temperature"):
+        assert col in fc_7d_gold.columns
+        assert fc_7d_gold[col].notna().all()

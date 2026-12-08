@@ -10,6 +10,7 @@ import streamlit as st
 from dashboard.data_loader import (
     build_actual_vs_forecast_series,
     build_city_radar_data,
+    build_pollution_wind_rose,
     build_province_hour_heatmap,
     compute_weather_correlations,
     get_aqi_category_distribution,
@@ -17,6 +18,7 @@ from dashboard.data_loader import (
     get_province_7d_forecast,
     get_top_and_cleanest_cities,
     load_gold_from_minio,
+    summarize_comfort_and_muggy,
     summarize_provinces,
     summarize_regional_temperature,
     summarize_weather_conditions,
@@ -206,14 +208,26 @@ def _render_city_comparison_tab(
             format_func=lambda pid: f"{name_lookup.get(pid, pid)} ({pid})",
         )
     with col_sel2:
+        metric_labels = {
+            "pm2_5": "PM2.5 (µg/m³)",
+            "us_aqi": "US AQI",
+            "temperature_2m": "Nhiệt độ (°C)",
+            "apparent_temperature": "Nhiệt độ cảm nhận (°C)",
+            "uv_index": "Chỉ số UV",
+            "outdoor_activity_score": "Điểm ngoài trời (0–100)",
+            "pm25_rolling_24h": "PM2.5 TB trượt 24h (µg/m³)",
+        }
+        available_trend_metrics = [
+            m
+            for m in metric_labels
+            if m in filtered_hourly.columns and filtered_hourly[m].notna().any()
+        ]
+        if not available_trend_metrics:
+            available_trend_metrics = ["pm2_5", "us_aqi", "temperature_2m"]
         trend_metric = st.selectbox(
             "Chỉ số đường xu hướng theo giờ",
-            options=["pm2_5", "us_aqi", "temperature_2m"],
-            format_func=lambda m: {
-                "pm2_5": "PM2.5 (µg/m³)",
-                "us_aqi": "US AQI",
-                "temperature_2m": "Nhiệt độ (°C)",
-            }[m],
+            options=available_trend_metrics,
+            format_func=lambda m: metric_labels[m],
         )
 
     if len(compare_ids) < 2:
@@ -275,18 +289,21 @@ def _render_city_comparison_tab(
         fig_city_line.update_layout(height=460)
         st.plotly_chart(fig_city_line, width="stretch")
 
+    compare_cols = [
+        "province_id",
+        "province_name",
+        "region",
+        "avg_pm2_5",
+        "max_pm2_5",
+        "avg_us_aqi",
+        "avg_temperature_2m",
+        "avg_apparent_temperature",
+        "avg_outdoor_score",
+        "avg_wind_speed_10m",
+        "total_precipitation",
+    ]
     compare_table = province_summary[province_summary["province_id"].isin(compare_ids)][
-        [
-            "province_id",
-            "province_name",
-            "region",
-            "avg_pm2_5",
-            "max_pm2_5",
-            "avg_us_aqi",
-            "avg_temperature_2m",
-            "avg_wind_speed_10m",
-            "total_precipitation",
-        ]
+        [col for col in compare_cols if col in province_summary.columns]
     ]
     st.dataframe(compare_table, width="stretch")
 
@@ -353,17 +370,90 @@ def _render_weather_tab(
         with col_t2:
             st.dataframe(regional_temp, width="stretch")
 
-    st.subheader("Tương quan Tốc độ gió / Lượng mưa với Bụi mịn PM2.5")
-    c1, c2 = st.columns(2)
+    st.subheader("Hoa gió Ô nhiễm (Pollution Wind Rose)")
+    wind_prov_options = ["ALL", *sorted(filtered_provinces["province_id"].unique().tolist())]
+    wind_name_map = filtered_provinces.set_index("province_id")["province_name"].to_dict()
+    selected_wind_pid = st.selectbox(
+        "Chọn phạm vi phân tích hướng gió & bụi mịn",
+        options=wind_prov_options,
+        format_func=lambda pid: "Toàn quốc" if pid == "ALL" else f"{wind_name_map.get(pid, pid)}",
+    )
+    wind_rose_df = build_pollution_wind_rose(filtered_hourly, province_id=selected_wind_pid)
+    if not wind_rose_df.empty:
+        col_wr1, col_wr2 = st.columns([3, 2])
+        with col_wr1:
+            fig_rose = px.bar_polar(
+                wind_rose_df,
+                r="hours_count",
+                theta="wind_compass_dir",
+                color="avg_pm2_5",
+                color_continuous_scale="YlOrRd",
+                title="Tần suất hướng gió (số giờ) & Nồng độ PM2.5 trung bình",
+                labels={
+                    "hours_count": "Số giờ",
+                    "wind_compass_dir": "Hướng gió",
+                    "avg_pm2_5": "PM2.5 TB (µg/m³)",
+                },
+            )
+            st.plotly_chart(fig_rose, width="stretch")
+        with col_wr2:
+            st.dataframe(wind_rose_df, width="stretch")
+    else:
+        st.info(
+            "Chưa có dữ liệu hướng gió (`wind_direction_10m`). "
+            "Hãy chạy lại ingestion & dbt build để kích hoạt Hoa gió Ô nhiễm."
+        )
+
+    st.subheader("Nhiệt độ thực vs Cảm nhận, Nồm ẩm & Nguồn gốc bụi (PM2.5/PM10)")
+    comfort_df = summarize_comfort_and_muggy(filtered_hourly, filtered_provinces)
+    if not comfort_df.empty and comfort_df["avg_apparent_temp"].notna().any():
+        col_cm1, col_cm2 = st.columns(2)
+        with col_cm1:
+            comfort_melted = comfort_df.melt(
+                id_vars="region",
+                value_vars=["avg_temp", "avg_apparent_temp"],
+                var_name="Loại nhiệt độ",
+                value_name="Nhiệt độ (°C)",
+            )
+            comfort_melted["Loại nhiệt độ"] = comfort_melted["Loại nhiệt độ"].map(
+                {"avg_temp": "Nhiệt độ thực", "avg_apparent_temp": "Nhiệt độ cảm nhận"}
+            )
+            fig_comfort = px.bar(
+                comfort_melted,
+                x="region",
+                y="Nhiệt độ (°C)",
+                color="Loại nhiệt độ",
+                barmode="group",
+                title="So sánh Nhiệt độ thực & Cảm nhận trung bình theo vùng",
+                labels={"region": "Vùng miền"},
+            )
+            st.plotly_chart(fig_comfort, width="stretch")
+        with col_cm2:
+            st.dataframe(comfort_df, width="stretch")
+    else:
+        st.info("Chưa có đủ dữ liệu `apparent_temperature` / `dew_point_2m` trong tầng Gold.")
+
+    st.subheader("Tương quan Khí tượng với Bụi mịn PM2.5 & Ozone")
+    c1, c2, c3, c4 = st.columns(4)
     wind_corr = correlations["wind_vs_pm25"]
     precip_corr = correlations["precip_vs_pm25"]
+    pressure_corr = correlations.get("pressure_vs_pm25")
+    uv_ozone_corr = correlations.get("uv_vs_ozone")
     c1.metric(
-        "Hệ số tương quan Pearson (Gió vs PM2.5)",
+        "Gió vs PM2.5",
         f"{wind_corr:+.3f}" if wind_corr is not None else "N/A",
     )
     c2.metric(
-        "Hệ số tương quan Pearson (Mưa vs PM2.5)",
+        "Mưa vs PM2.5",
         f"{precip_corr:+.3f}" if precip_corr is not None else "N/A",
+    )
+    c3.metric(
+        "Áp suất vs PM2.5",
+        f"{pressure_corr:+.3f}" if pressure_corr is not None else "N/A",
+    )
+    c4.metric(
+        "UV vs Ozone (O₃)",
+        f"{uv_ozone_corr:+.3f}" if uv_ozone_corr is not None else "N/A",
     )
 
     fig_corr = px.scatter(
@@ -424,6 +514,8 @@ def _render_forecast_tab(
                 prob = row["max_precipitation_probability"]
                 prob_str = f"{prob:.0f}%" if pd.notna(prob) else "N/A"
                 st.caption(f"💧 Mưa: {prob_str} ({row['total_precipitation']:.1f}mm)")
+                if "max_uv_index" in row.index and pd.notna(row["max_uv_index"]):
+                    st.caption(f"☀️ UV max: {row['max_uv_index']:.1f}")
                 alert = str(row["weather_alert"])
                 if alert != "Normal":
                     st.warning(alert)
@@ -504,14 +596,28 @@ def _render_forecast_tab(
             index=default_day_idx,
         )
     with c_m2:
+        fc_map_labels = {
+            "max_temperature_2m": "Nhiệt độ Max (°C)",
+            "max_apparent_temperature": "Nhiệt độ cảm nhận Max (°C)",
+            "max_precipitation_probability": "Xác suất mưa Max (%)",
+            "avg_us_aqi": "US AQI trung bình",
+            "max_uv_index": "Chỉ số UV Max",
+        }
+        available_fc_map_metrics = [
+            m
+            for m in fc_map_labels
+            if m in forecast_7d_df.columns and forecast_7d_df[m].notna().any()
+        ]
+        if not available_fc_map_metrics:
+            available_fc_map_metrics = [
+                "max_temperature_2m",
+                "max_precipitation_probability",
+                "avg_us_aqi",
+            ]
         map_metric = st.selectbox(
             "Chỉ số hiển thị",
-            options=["max_temperature_2m", "max_precipitation_probability", "avg_us_aqi"],
-            format_func=lambda m: {
-                "max_temperature_2m": "Nhiệt độ Max (°C)",
-                "max_precipitation_probability": "Xác suất mưa Max (%)",
-                "avg_us_aqi": "US AQI trung bình",
-            }[m],
+            options=available_fc_map_metrics,
+            format_func=lambda m: fc_map_labels[m],
         )
 
     day_map_df = (
@@ -649,7 +755,16 @@ def main() -> None:
         how="left",
     )
 
-    kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+    has_outdoor_score = (
+        "avg_outdoor_score" in province_summary.columns
+        and province_summary["avg_outdoor_score"].notna().any()
+    )
+    if has_outdoor_score:
+        kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
+    else:
+        kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+        kpi5 = None
+
     kpi1.metric("PM2.5 trung bình", f"{province_summary['avg_pm2_5'].mean():.2f} µg/m³")
     kpi2.metric("US AQI trung bình", f"{province_summary['avg_us_aqi'].mean():.1f}")
     top_city = most_polluted.iloc[0]
@@ -663,6 +778,11 @@ def main() -> None:
         f"{province_summary['avg_temperature_2m'].mean():.1f} °C",
         f"{len(filtered_hourly):,} giờ",
     )
+    if kpi5 is not None:
+        kpi5.metric(
+            "Điểm ngoài trời TB",
+            f"{province_summary['avg_outdoor_score'].mean():.1f}/100",
+        )
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [

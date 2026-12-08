@@ -14,5 +14,10 @@ SELECT
     precipitation,
     wind_speed_10m,
     weather_code,
+    apparent_temperature,
+    dew_point_2m,
+    wind_direction_10m,
+    surface_pressure,
+    cloud_cover,
     ingested_at_utc
 FROM {{ source('silver', 'weather_hourly') }}

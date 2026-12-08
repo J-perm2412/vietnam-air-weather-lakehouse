@@ -9,6 +9,11 @@ open_meteo:
     - precipitation
     - wind_speed_10m
     - weather_code
+    - apparent_temperature
+    - dew_point_2m
+    - wind_direction_10m
+    - surface_pressure
+    - cloud_cover
   air_quality_hourly_variables:
     - pm2_5
     - pm10
@@ -18,6 +23,8 @@ open_meteo:
     - ozone
     - us_aqi
     - european_aqi
+    - uv_index
+    - dust
   forecast_weather_days: 7
   forecast_aqi_days: 5
   weather_forecast_hourly_variables:
@@ -27,11 +34,17 @@ open_meteo:
     - precipitation
     - wind_speed_10m
     - weather_code
+    - apparent_temperature
+    - dew_point_2m
+    - wind_direction_10m
+    - surface_pressure
+    - cloud_cover
   air_quality_forecast_hourly_variables:
     - pm2_5
     - pm10
     - us_aqi
     - european_aqi
+    - uv_index
 
 http:
   timeout_seconds: 30

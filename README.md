@@ -135,7 +135,7 @@ pytest -v
 
 ## Giai đoạn 2 — Xử lý tầng Silver bằng DuckDB
 
-Chuyển đổi dữ liệu JSON thô từ MinIO Bronze sang bảng **Parquet** phẳng, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh` và khử trùng lặp theo `(province_id, observed_at)` để đảm bảo idempotency:
+Chuyển đổi dữ liệu JSON thô từ MinIO Bronze sang bảng **Parquet** phẳng, chuẩn hóa múi giờ `Asia/Ho_Chi_Minh`, hỗ trợ **Schema Evolution** (tương thích ngược với các file JSON cũ thiếu cột mở rộng như `apparent_temperature`, `dew_point_2m`, `wind_direction_10m`, `surface_pressure`, `cloud_cover`, `uv_index`, `dust`) và khử trùng lặp theo `(province_id, observed_at)` để đảm bảo idempotency:
 
 ```powershell
 # Xử lý dữ liệu ngày hôm qua cho cả Weather và Air Quality
@@ -171,13 +171,13 @@ dbt build --project-dir dbt_project --profiles-dir dbt_project
 dbt docs generate --project-dir dbt_project --profiles-dir dbt_project
 ```
 
-Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`):
+Mô hình **Star Schema** xuất ra tầng Gold (`s3://lakehouse/gold/*.parquet`, đọc Silver với `union_by_name=true`):
 - `dim_provinces.parquet`: Thông tin 34 tỉnh/thành phố theo vùng miền.
 - `dim_date.parquet`: Chiều thời gian kèm cờ cuối tuần và mùa khô/mưa tại Việt Nam.
-- `fct_air_weather_hourly.parquet`: Bảng fact hợp nhất chỉ số thời tiết & AQI theo giờ/tỉnh.
-- `mart_daily_city_ranking.parquet`: Bảng phân tích theo ngày, xếp hạng ô nhiễm PM2.5 và tương quan gió/mưa.
-- `fct_weather_forecast_hourly.parquet`: Bảng fact dự báo thời tiết 7 ngày & AQI 5 ngày theo giờ.
-- `mart_forecast_7d_summary.parquet`: Tổng hợp dự báo 7 ngày kèm cảnh báo (`Heavy Rain`, `Heat Alert`, `Unhealthy AQI`).
+- `fct_air_weather_hourly.parquet`: Bảng fact hợp nhất chỉ số thời tiết & AQI theo giờ/tỉnh, kèm chỉ số dẫn xuất (`wind_compass_dir`, `dew_point_spread`, `is_muggy_humid`, `pm25_to_pm10_ratio`, `pm25_rolling_24h`, `outdoor_activity_score`).
+- `mart_daily_city_ranking.parquet`: Bảng phân tích theo ngày, xếp hạng ô nhiễm PM2.5, giờ nồm ẩm, điểm hoạt động ngoài trời và tương quan gió/mưa/áp suất/UV.
+- `fct_weather_forecast_hourly.parquet`: Bảng fact dự báo thời tiết 7 ngày & AQI/UV 5 ngày theo giờ.
+- `mart_forecast_7d_summary.parquet`: Tổng hợp dự báo 7 ngày kèm cảnh báo (`Heavy Rain`, `Heat Alert`, `Unhealthy AQI`, `High UV`).
 - `mart_forecast_accuracy.parquet`: Đối chiếu sai số **Dự báo vs Thực đo** (`MAE`, `RMSE`, `Bias`).
 
 ---
@@ -209,8 +209,8 @@ Mở trình duyệt tại `http://localhost:8501` để khám phá **Dashboard 5
 1. **Tổng quan & Bản đồ:** Bản đồ US AQI & PM2.5 34 tỉnh/thành, Top 10 ô nhiễm/sạch nhất, Donut phân loại AQI và Box plot 4 vùng miền.
 2. **Giờ cao điểm & Xu hướng:** Heatmap `Tỉnh × Khung giờ (0h–23h)` và biểu đồ diễn biến theo giờ/ngày.
 3. **So sánh Tỉnh/Thành:** Chọn đối đầu 2–4 tỉnh với Radar Chart đa chỉ số (PM2.5, PM10, NO2, SO2, O3, CO, Độ ẩm, Gió) & đường diễn biến song song theo giờ.
-4. **Thời tiết & Tương quan:** Giải mã trạng thái thời tiết WMO (`weather_code`), biên độ nhiệt độ min/avg/max theo vùng, và tương quan Pearson Gió/Mưa với PM2.5.
-5. **Dự báo 7 ngày:** Thẻ thời tiết 7 ngày theo tỉnh, đường nối Thực đo → Dự báo, xác suất mưa theo giờ, dự báo PM2.5/AQI 5 ngày, bản đồ dự báo 34 tỉnh và bảng đối chiếu sai số `Forecast vs Actual`.
+4. **Thời tiết & Tương quan:** Giải mã trạng thái thời tiết WMO (`weather_code`), **Hoa gió Ô nhiễm (Pollution Wind Rose)** theo 8 hướng la bàn, so sánh **Nhiệt độ thực vs Cảm nhận & Nồm ẩm**, biên độ nhiệt độ min/avg/max theo vùng, và tương quan Pearson Gió/Mưa/Áp suất/UV với PM2.5 & Ozone.
+5. **Dự báo 7 ngày:** Thẻ thời tiết & **UV max** 7 ngày theo tỉnh, đường nối Thực đo → Dự báo, xác suất mưa theo giờ, dự báo PM2.5/AQI 5 ngày, bản đồ dự báo 34 tỉnh và bảng đối chiếu sai số `Forecast vs Actual`.
 
 ### 2. Chạy toàn bộ cổng kiểm tra CI (gồm E2E Bronze → Silver → dbt Gold)
 ```powershell

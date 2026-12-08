@@ -18,5 +18,10 @@ SELECT
     precipitation_probability,
     precipitation,
     wind_speed_10m,
-    weather_code
+    weather_code,
+    apparent_temperature,
+    dew_point_2m,
+    wind_direction_10m,
+    surface_pressure,
+    cloud_cover
 FROM {{ source('silver', 'weather_forecast_hourly') }}

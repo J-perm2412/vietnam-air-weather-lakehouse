@@ -86,22 +86,55 @@ def build_weather_silver_sql(bronze_glob: str, target_date: date, tz_name: str) 
     """Build SQL query flattening and typing Bronze weather JSON for `target_date`."""
     escaped_glob = _escape_sql_literal(bronze_glob)
     escaped_tz = _escape_sql_literal(tz_name)
+    hourly_struct = (
+        "STRUCT("
+        "time VARCHAR[], "
+        "temperature_2m DOUBLE[], "
+        "relative_humidity_2m DOUBLE[], "
+        "precipitation DOUBLE[], "
+        "wind_speed_10m DOUBLE[], "
+        "weather_code INTEGER[], "
+        "apparent_temperature DOUBLE[], "
+        "dew_point_2m DOUBLE[], "
+        "wind_direction_10m DOUBLE[], "
+        "surface_pressure DOUBLE[], "
+        "cloud_cover DOUBLE[]"
+        ")"
+    )
+    payload_struct = f"STRUCT(latitude DOUBLE, longitude DOUBLE, hourly {hourly_struct})"
     return f"""
-    WITH unnested AS (
+    WITH raw_files AS (
         SELECT
             UPPER(TRIM(CAST(province_id AS VARCHAR))) AS province_id,
             TRIM(CAST(province_name AS VARCHAR)) AS province_name,
             TRIM(CAST(region AS VARCHAR)) AS region,
             CAST(payload.latitude AS DOUBLE) AS latitude,
             CAST(payload.longitude AS DOUBLE) AS longitude,
-            UNNEST(payload.hourly.time) AS observed_at_str,
-            UNNEST(payload.hourly.temperature_2m) AS temperature_2m,
-            UNNEST(payload.hourly.relative_humidity_2m) AS relative_humidity_2m,
-            UNNEST(payload.hourly.precipitation) AS precipitation,
-            UNNEST(payload.hourly.wind_speed_10m) AS wind_speed_10m,
-            UNNEST(payload.hourly.weather_code) AS weather_code,
+            payload.hourly AS hourly,
             CAST(ingested_at_utc AS TIMESTAMPTZ) AS ingested_at_utc
-        FROM read_json_auto('{escaped_glob}', union_by_name=true)
+        FROM read_json(
+            '{escaped_glob}',
+            format='auto',
+            columns={{
+                'province_id': 'VARCHAR',
+                'province_name': 'VARCHAR',
+                'region': 'VARCHAR',
+                'ingested_at_utc': 'VARCHAR',
+                'payload': '{payload_struct}'
+            }}
+        )
+    ),
+    indexed AS (
+        SELECT
+            province_id,
+            province_name,
+            region,
+            latitude,
+            longitude,
+            hourly,
+            ingested_at_utc,
+            UNNEST(range(1, len(hourly.time) + 1)) AS idx
+        FROM raw_files
     ),
     typed AS (
         SELECT
@@ -110,19 +143,24 @@ def build_weather_silver_sql(bronze_glob: str, target_date: date, tz_name: str) 
             region,
             latitude,
             longitude,
-            CAST(observed_at_str AS TIMESTAMP) AS observed_at,
-            timezone('{escaped_tz}', CAST(observed_at_str AS TIMESTAMP)) AS observed_at_utc,
-            CAST(CAST(observed_at_str AS TIMESTAMP) AS DATE) AS observed_date,
+            CAST(hourly.time[idx] AS TIMESTAMP) AS observed_at,
+            timezone('{escaped_tz}', CAST(hourly.time[idx] AS TIMESTAMP)) AS observed_at_utc,
+            CAST(CAST(hourly.time[idx] AS TIMESTAMP) AS DATE) AS observed_date,
             CAST(
-                EXTRACT(HOUR FROM CAST(observed_at_str AS TIMESTAMP)) AS INTEGER
+                EXTRACT(HOUR FROM CAST(hourly.time[idx] AS TIMESTAMP)) AS INTEGER
             ) AS observed_hour,
-            CAST(temperature_2m AS DOUBLE) AS temperature_2m,
-            CAST(relative_humidity_2m AS DOUBLE) AS relative_humidity_2m,
-            CAST(precipitation AS DOUBLE) AS precipitation,
-            CAST(wind_speed_10m AS DOUBLE) AS wind_speed_10m,
-            CAST(weather_code AS INTEGER) AS weather_code,
+            CAST(hourly.temperature_2m[idx] AS DOUBLE) AS temperature_2m,
+            CAST(hourly.relative_humidity_2m[idx] AS DOUBLE) AS relative_humidity_2m,
+            CAST(hourly.precipitation[idx] AS DOUBLE) AS precipitation,
+            CAST(hourly.wind_speed_10m[idx] AS DOUBLE) AS wind_speed_10m,
+            CAST(hourly.weather_code[idx] AS INTEGER) AS weather_code,
+            CAST(hourly.apparent_temperature[idx] AS DOUBLE) AS apparent_temperature,
+            CAST(hourly.dew_point_2m[idx] AS DOUBLE) AS dew_point_2m,
+            CAST(hourly.wind_direction_10m[idx] AS DOUBLE) AS wind_direction_10m,
+            CAST(hourly.surface_pressure[idx] AS DOUBLE) AS surface_pressure,
+            CAST(hourly.cloud_cover[idx] AS DOUBLE) AS cloud_cover,
             ingested_at_utc
-        FROM unnested
+        FROM indexed
     )
     SELECT *
     FROM typed
@@ -136,25 +174,55 @@ def build_aqi_silver_sql(bronze_glob: str, target_date: date, tz_name: str) -> s
     """Build SQL query flattening and typing Bronze air-quality JSON for `target_date`."""
     escaped_glob = _escape_sql_literal(bronze_glob)
     escaped_tz = _escape_sql_literal(tz_name)
+    hourly_struct = (
+        "STRUCT("
+        "time VARCHAR[], "
+        "pm2_5 DOUBLE[], "
+        "pm10 DOUBLE[], "
+        "carbon_monoxide DOUBLE[], "
+        "nitrogen_dioxide DOUBLE[], "
+        "sulphur_dioxide DOUBLE[], "
+        "ozone DOUBLE[], "
+        "us_aqi DOUBLE[], "
+        "european_aqi DOUBLE[], "
+        "uv_index DOUBLE[], "
+        "dust DOUBLE[]"
+        ")"
+    )
+    payload_struct = f"STRUCT(latitude DOUBLE, longitude DOUBLE, hourly {hourly_struct})"
     return f"""
-    WITH unnested AS (
+    WITH raw_files AS (
         SELECT
             UPPER(TRIM(CAST(province_id AS VARCHAR))) AS province_id,
             TRIM(CAST(province_name AS VARCHAR)) AS province_name,
             TRIM(CAST(region AS VARCHAR)) AS region,
             CAST(payload.latitude AS DOUBLE) AS latitude,
             CAST(payload.longitude AS DOUBLE) AS longitude,
-            UNNEST(payload.hourly.time) AS observed_at_str,
-            UNNEST(payload.hourly.pm2_5) AS pm2_5,
-            UNNEST(payload.hourly.pm10) AS pm10,
-            UNNEST(payload.hourly.carbon_monoxide) AS carbon_monoxide,
-            UNNEST(payload.hourly.nitrogen_dioxide) AS nitrogen_dioxide,
-            UNNEST(payload.hourly.sulphur_dioxide) AS sulphur_dioxide,
-            UNNEST(payload.hourly.ozone) AS ozone,
-            UNNEST(payload.hourly.us_aqi) AS us_aqi,
-            UNNEST(payload.hourly.european_aqi) AS european_aqi,
+            payload.hourly AS hourly,
             CAST(ingested_at_utc AS TIMESTAMPTZ) AS ingested_at_utc
-        FROM read_json_auto('{escaped_glob}', union_by_name=true)
+        FROM read_json(
+            '{escaped_glob}',
+            format='auto',
+            columns={{
+                'province_id': 'VARCHAR',
+                'province_name': 'VARCHAR',
+                'region': 'VARCHAR',
+                'ingested_at_utc': 'VARCHAR',
+                'payload': '{payload_struct}'
+            }}
+        )
+    ),
+    indexed AS (
+        SELECT
+            province_id,
+            province_name,
+            region,
+            latitude,
+            longitude,
+            hourly,
+            ingested_at_utc,
+            UNNEST(range(1, len(hourly.time) + 1)) AS idx
+        FROM raw_files
     ),
     typed AS (
         SELECT
@@ -163,22 +231,24 @@ def build_aqi_silver_sql(bronze_glob: str, target_date: date, tz_name: str) -> s
             region,
             latitude,
             longitude,
-            CAST(observed_at_str AS TIMESTAMP) AS observed_at,
-            timezone('{escaped_tz}', CAST(observed_at_str AS TIMESTAMP)) AS observed_at_utc,
-            CAST(CAST(observed_at_str AS TIMESTAMP) AS DATE) AS observed_date,
+            CAST(hourly.time[idx] AS TIMESTAMP) AS observed_at,
+            timezone('{escaped_tz}', CAST(hourly.time[idx] AS TIMESTAMP)) AS observed_at_utc,
+            CAST(CAST(hourly.time[idx] AS TIMESTAMP) AS DATE) AS observed_date,
             CAST(
-                EXTRACT(HOUR FROM CAST(observed_at_str AS TIMESTAMP)) AS INTEGER
+                EXTRACT(HOUR FROM CAST(hourly.time[idx] AS TIMESTAMP)) AS INTEGER
             ) AS observed_hour,
-            CAST(pm2_5 AS DOUBLE) AS pm2_5,
-            CAST(pm10 AS DOUBLE) AS pm10,
-            CAST(carbon_monoxide AS DOUBLE) AS carbon_monoxide,
-            CAST(nitrogen_dioxide AS DOUBLE) AS nitrogen_dioxide,
-            CAST(sulphur_dioxide AS DOUBLE) AS sulphur_dioxide,
-            CAST(ozone AS DOUBLE) AS ozone,
-            CAST(us_aqi AS DOUBLE) AS us_aqi,
-            CAST(european_aqi AS DOUBLE) AS european_aqi,
+            CAST(hourly.pm2_5[idx] AS DOUBLE) AS pm2_5,
+            CAST(hourly.pm10[idx] AS DOUBLE) AS pm10,
+            CAST(hourly.carbon_monoxide[idx] AS DOUBLE) AS carbon_monoxide,
+            CAST(hourly.nitrogen_dioxide[idx] AS DOUBLE) AS nitrogen_dioxide,
+            CAST(hourly.sulphur_dioxide[idx] AS DOUBLE) AS sulphur_dioxide,
+            CAST(hourly.ozone[idx] AS DOUBLE) AS ozone,
+            CAST(hourly.us_aqi[idx] AS DOUBLE) AS us_aqi,
+            CAST(hourly.european_aqi[idx] AS DOUBLE) AS european_aqi,
+            CAST(hourly.uv_index[idx] AS DOUBLE) AS uv_index,
+            CAST(hourly.dust[idx] AS DOUBLE) AS dust,
             ingested_at_utc
-        FROM unnested
+        FROM indexed
     )
     SELECT *
     FROM typed

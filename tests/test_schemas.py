@@ -103,3 +103,31 @@ def test_split_response_by_date_splits_48_hours() -> None:
     assert daily["2026-12-02"].hourly.temperature_2m[0] == 0.0
     assert daily["2026-12-03"].hourly.temperature_2m[0] == 24.0
     assert daily["2026-12-03"].hourly.temperature_2m[-1] == 47.0
+    assert daily["2026-12-02"].hourly.apparent_temperature is None
+
+
+def test_extended_optional_fields_and_length_validation() -> None:
+    w_payload = _sample_weather_payload(hours=2)
+    w_payload["hourly"].update(
+        {
+            "apparent_temperature": [24.0, 23.5],
+            "dew_point_2m": [20.5, 20.0],
+            "wind_direction_10m": [135.0, 180.0],
+            "surface_pressure": [1012.5, 1013.0],
+            "cloud_cover": [40.0, 55.0],
+        }
+    )
+    w_resp = OpenMeteoWeatherResponse.model_validate(w_payload)
+    assert w_resp.hourly.wind_direction_10m == [135.0, 180.0]
+    assert w_resp.hourly.apparent_temperature == [24.0, 23.5]
+
+    a_payload = _sample_aqi_payload(hours=2)
+    a_payload["hourly"].update({"uv_index": [0.0, 4.5], "dust": [12.0, 14.0]})
+    a_resp = OpenMeteoAirQualityResponse.model_validate(a_payload)
+    assert a_resp.hourly.uv_index == [0.0, 4.5]
+    assert a_resp.hourly.dust == [12.0, 14.0]
+
+    bad_w = _sample_weather_payload(hours=2)
+    bad_w["hourly"]["wind_direction_10m"] = [90.0]
+    with pytest.raises(ValidationError, match="wind_direction_10m"):
+        OpenMeteoWeatherResponse.model_validate(bad_w)
