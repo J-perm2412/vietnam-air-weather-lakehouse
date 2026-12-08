@@ -4,7 +4,7 @@
 
 Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và phân tích dữ liệu **Thời tiết** & **Chất lượng không khí (AQI / PM2.5)** tại toàn bộ **34 tỉnh/thành phố Việt Nam** (theo Nghị quyết 202/2025/QH15) từ [Open-Meteo APIs](https://open-meteo.com/).
 
-Xem chi tiết sơ đồ Star Schema & bảng đánh đổi công nghệ `v1.0 vs v2.0` tại [docs/architecture.md](docs/architecture.md).
+Xem chi tiết kiến trúc hệ thống & sơ đồ Star Schema tại [docs/architecture.md](docs/architecture.md).
 
 Dự án được thiết kế theo lộ trình **2 phiên bản**:
 - **v1.0 (Lightweight Lakehouse):** `Python` + `MinIO` + `DuckDB` + `dbt-duckdb` + `Apache Airflow` + `Streamlit/Metabase` (chạy gọn nhẹ trên máy cá nhân).

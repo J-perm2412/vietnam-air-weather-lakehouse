@@ -83,15 +83,3 @@ erDiagram
         int regional_pollution_rank
     }
 ```
-
----
-
-## 3. Đánh đổi công nghệ: v1.0 (Lightweight) vs v2.0 (Distributed Roadmap)
-
-| Thành phần | v1.0.0 (Hiện tại) | v2.0.0 (Dự kiến mở rộng) | Lý do lựa chọn |
-| :--- | :--- | :--- | :--- |
-| **Ingestion** | Python + Pydantic + `boto3` | Giữ nguyên 100% | Dữ liệu API theo ngày nhỏ gọn, chỉ cần HTTP retry & schema validation tốt. |
-| **Object Storage** | MinIO (`bronze/`, `silver/`, `gold/`) | Giữ nguyên 100% | Giao diện S3 chuẩn công nghiệp giúp thay đổi engine xử lý mà không đổi tầng lưu trữ. |
-| **Processing (Silver)** | DuckDB (`httpfs`, ZSTD Parquet) | PySpark + Apache Iceberg (`MERGE INTO`) | Dữ liệu 34 tỉnh/thành (hỗ trợ mở rộng 63 tỉnh) theo giờ xử lý trên 1 máy mất < 2 giây với DuckDB; Spark phù hợp khi dữ liệu mở rộng nhiều năm hoặc nhiều nguồn IoT. |
-| **Modeling (Gold)** | `dbt-duckdb` (SQL chuẩn ANSI) | `dbt-trino` trên bảng Iceberg | Viết SQL chuẩn ANSI từ v1 giúp chuyển adapter sang Trino gần như không cần sửa logic model. |
-| **Orchestration** | Apache Airflow (`LocalExecutor`) | Airflow + SparkSubmitOperator / TrinoOperator | Giữ nguyên đồ thị phụ thuộc DAG, chỉ thay operator chạy transform phân tán. |
