@@ -23,7 +23,7 @@ WITH daily_agg AS (
         ROUND(AVG(f.us_aqi), 1) AS avg_us_aqi,
         ROUND(MAX(f.us_aqi), 1) AS max_us_aqi,
         ROUND(MAX(f.uv_index), 2) AS max_uv_index,
-        MAX(f.weather_code) AS dominant_weather_code
+        MODE(f.weather_code) AS dominant_weather_code
     FROM {{ ref('fct_weather_forecast_hourly') }} AS f
     INNER JOIN {{ ref('dim_provinces') }} AS p
         ON f.province_id = p.province_id

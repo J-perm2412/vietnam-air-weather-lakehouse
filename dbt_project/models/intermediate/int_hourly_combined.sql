@@ -115,7 +115,7 @@ enriched AS (
             AVG(c.pm2_5) OVER (
                 PARTITION BY c.province_id
                 ORDER BY c.observed_at
-                ROWS BETWEEN 23 PRECEDING AND CURRENT ROW
+                RANGE BETWEEN INTERVAL 23 HOUR PRECEDING AND CURRENT ROW
             ),
             2
         ) AS pm25_rolling_24h,

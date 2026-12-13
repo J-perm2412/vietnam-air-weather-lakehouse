@@ -123,6 +123,7 @@ services:
             --role Admin \
             --email admin@example.com
         fi
+        airflow pools set duckdb_write 1 "Serialize DuckDB and Gold layer writes"
 
   airflow-webserver:
     <<: *airflow-common

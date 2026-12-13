@@ -519,13 +519,16 @@ def map_wmo_weather_emoji(code: float | None) -> str:
 
 
 def get_province_7d_forecast(summary_df: pd.DataFrame, province_id: str) -> pd.DataFrame:
-    """Return 7-day forecast summary rows for one province enriched with WMO label/emoji."""
+    """Return latest-issued 7-day forecast rows for one province with WMO label/emoji."""
     if summary_df.empty or "province_id" not in summary_df.columns:
         return pd.DataFrame()
 
     prov = summary_df[summary_df["province_id"] == province_id].copy()
     if prov.empty:
         return prov
+
+    if "issued_date" in prov.columns and prov["issued_date"].notna().any():
+        prov = prov[prov["issued_date"] == prov["issued_date"].max()].copy()
 
     prov["weather_label"] = prov["dominant_weather_code"].apply(map_wmo_weather_code)
     prov["weather_emoji"] = prov["dominant_weather_code"].apply(map_wmo_weather_emoji)

@@ -117,15 +117,17 @@ def _render_overview_tab(
             )
             st.plotly_chart(fig_aqi, width="stretch")
     with col_box:
-        fig_box = px.box(
-            hourly_with_region.dropna(subset=["pm2_5"]),
-            x="region",
-            y="pm2_5",
-            color="region",
-            title="Phân phối PM2.5 theo 4 vùng miền (µg/m³)",
-            labels={"region": "Vùng miền", "pm2_5": "PM2.5 (µg/m³)"},
-        )
-        st.plotly_chart(fig_box, width="stretch")
+        box_df = hourly_with_region.dropna(subset=["pm2_5"])
+        if not box_df.empty:
+            fig_box = px.box(
+                box_df,
+                x="region",
+                y="pm2_5",
+                color="region",
+                title="Phân phối PM2.5 theo 4 vùng miền (µg/m³)",
+                labels={"region": "Vùng miền", "pm2_5": "PM2.5 (µg/m³)"},
+            )
+            st.plotly_chart(fig_box, width="stretch")
 
 
 def _render_peak_hours_tab(
@@ -160,33 +162,37 @@ def _render_peak_hours_tab(
     st.subheader("Diễn biến theo Khung giờ & Xu hướng theo Ngày")
     col_h, col_d = st.columns(2)
     with col_h:
-        fig_hourly = px.line(
-            hourly_profile,
-            x="observed_hour",
-            y="avg_pm2_5",
-            color="region",
-            markers=True,
-            title="Diễn biến PM2.5 trung bình theo giờ (0h–23h)",
-            labels={"observed_hour": "Giờ (ICT)", "avg_pm2_5": "PM2.5 TB (µg/m³)"},
-        )
-        st.plotly_chart(fig_hourly, width="stretch")
+        hourly_clean = hourly_profile.dropna(subset=["avg_pm2_5"])
+        if not hourly_clean.empty:
+            fig_hourly = px.line(
+                hourly_clean,
+                x="observed_hour",
+                y="avg_pm2_5",
+                color="region",
+                markers=True,
+                title="Diễn biến PM2.5 trung bình theo giờ (0h–23h)",
+                labels={"observed_hour": "Giờ (ICT)", "avg_pm2_5": "PM2.5 TB (µg/m³)"},
+            )
+            st.plotly_chart(fig_hourly, width="stretch")
 
     with col_d:
         daily_region = (
             filtered_daily.groupby(["observed_date", "region"], as_index=False)["avg_pm2_5"]
             .mean()
             .round(2)
+            .dropna(subset=["avg_pm2_5"])
         )
-        fig_daily = px.line(
-            daily_region,
-            x="observed_date",
-            y="avg_pm2_5",
-            color="region",
-            markers=True,
-            title="Xu hướng PM2.5 trung bình theo ngày",
-            labels={"observed_date": "Ngày", "avg_pm2_5": "PM2.5 TB (µg/m³)"},
-        )
-        st.plotly_chart(fig_daily, width="stretch")
+        if not daily_region.empty:
+            fig_daily = px.line(
+                daily_region,
+                x="observed_date",
+                y="avg_pm2_5",
+                color="region",
+                markers=True,
+                title="Xu hướng PM2.5 trung bình theo ngày",
+                labels={"observed_date": "Ngày", "avg_pm2_5": "PM2.5 TB (µg/m³)"},
+            )
+            st.plotly_chart(fig_daily, width="stretch")
 
 
 def _render_city_comparison_tab(
@@ -283,18 +289,20 @@ def _render_city_comparison_tab(
                 on="province_id",
                 how="left",
             )
+            .dropna(subset=[trend_metric])
             .sort_values("observed_at")
         )
-        fig_city_line = px.line(
-            city_hourly,
-            x="observed_at",
-            y=trend_metric,
-            color="province_name",
-            title="So sánh diễn biến theo giờ giữa các tỉnh đã chọn",
-            labels={"observed_at": "Thời gian (ICT)", "province_name": "Tỉnh/Thành"},
-        )
-        fig_city_line.update_layout(height=460)
-        st.plotly_chart(fig_city_line, width="stretch")
+        if not city_hourly.empty:
+            fig_city_line = px.line(
+                city_hourly,
+                x="observed_at",
+                y=trend_metric,
+                color="province_name",
+                title="So sánh diễn biến theo giờ giữa các tỉnh đã chọn",
+                labels={"observed_at": "Thời gian (ICT)", "province_name": "Tỉnh/Thành"},
+            )
+            fig_city_line.update_layout(height=460)
+            st.plotly_chart(fig_city_line, width="stretch")
 
     compare_cols = [
         "province_id",
@@ -463,17 +471,19 @@ def _render_weather_tab(
         f"{uv_ozone_corr:+.3f}" if uv_ozone_corr is not None else "N/A",
     )
 
-    fig_corr = px.scatter(
-        hourly_with_region.dropna(subset=["wind_speed_10m", "pm2_5"]),
-        x="wind_speed_10m",
-        y="pm2_5",
-        color="region",
-        hover_data=["province_name", "observed_at", "precipitation"],
-        opacity=0.6,
-        title="Tốc độ gió (km/h) vs Nồng độ PM2.5 (µg/m³) theo giờ",
-        labels={"wind_speed_10m": "Tốc độ gió (km/h)", "pm2_5": "PM2.5 (µg/m³)"},
-    )
-    st.plotly_chart(fig_corr, width="stretch")
+    scatter_df = hourly_with_region.dropna(subset=["wind_speed_10m", "pm2_5"])
+    if not scatter_df.empty:
+        fig_corr = px.scatter(
+            scatter_df,
+            x="wind_speed_10m",
+            y="pm2_5",
+            color="region",
+            hover_data=["province_name", "observed_at", "precipitation"],
+            opacity=0.6,
+            title="Tốc độ gió (km/h) vs Nồng độ PM2.5 (µg/m³) theo giờ",
+            labels={"wind_speed_10m": "Tốc độ gió (km/h)", "pm2_5": "PM2.5 (µg/m³)"},
+        )
+        st.plotly_chart(fig_corr, width="stretch")
 
 
 def _render_forecast_tab(
@@ -492,6 +502,12 @@ def _render_forecast_tab(
         return
 
     issued_date = forecast_7d_df["issued_date"].max()
+    if "issued_date" in forecast_7d_df.columns and pd.notna(issued_date):
+        forecast_7d_df = forecast_7d_df[forecast_7d_df["issued_date"] == issued_date].copy()
+    if "issued_date" in hourly_forecast_df.columns and pd.notna(issued_date):
+        hourly_forecast_df = hourly_forecast_df[
+            hourly_forecast_df["issued_date"] == issued_date
+        ].copy()
     st.subheader(f"Dự báo Thời tiết 7 ngày & AQI 5 ngày tới (Phát hành: {issued_date})")
 
     prov_ids = sorted(forecast_7d_df["province_id"].unique().tolist())
@@ -523,9 +539,9 @@ def _render_forecast_tab(
                 st.caption(f"💧 Mưa: {prob_str} ({row['total_precipitation']:.1f}mm)")
                 if "max_uv_index" in row.index and pd.notna(row["max_uv_index"]):
                     st.caption(f"☀️ UV max: {row['max_uv_index']:.1f}")
-                alert = str(row["weather_alert"])
-                if alert != "Normal":
-                    st.warning(alert)
+                alert = row.get("weather_alert")
+                if pd.notna(alert) and str(alert) != "Normal":
+                    st.warning(str(alert))
 
     prov_fc_hourly = hourly_forecast_df[
         hourly_forecast_df["province_id"] == selected_pid
@@ -634,15 +650,17 @@ def _render_forecast_tab(
             on="province_id",
             how="left",
         )
-        .dropna(subset=[map_metric, "latitude", "longitude"])
+        .dropna(subset=[map_metric, "max_temperature_2m", "latitude", "longitude"])
+        .copy()
     )
     if not day_map_df.empty:
+        day_map_df["marker_size"] = day_map_df["max_temperature_2m"].clip(lower=1.0)
         fig_fc_map = px.scatter_map(
             day_map_df,
             lat="latitude",
             lon="longitude",
             color=map_metric,
-            size="max_temperature_2m",
+            size="marker_size",
             hover_name="province_name",
             hover_data={
                 "region": True,
@@ -651,6 +669,7 @@ def _render_forecast_tab(
                 "max_precipitation_probability": ":.0f",
                 "total_precipitation": ":.1f",
                 "weather_alert": True,
+                "marker_size": False,
                 "latitude": False,
                 "longitude": False,
             },
@@ -718,8 +737,13 @@ def main() -> None:
             min_value=min_date,
             max_value=max_date,
         )
-        if isinstance(date_selection, tuple) and len(date_selection) == 2:
-            start_date, end_date = date_selection
+        if isinstance(date_selection, tuple):
+            if len(date_selection) == 2:
+                start_date, end_date = date_selection
+            elif len(date_selection) == 1:
+                start_date = end_date = date_selection[0]
+            else:
+                start_date, end_date = min_date, max_date
         else:
             start_date = end_date = date_selection
 
@@ -727,10 +751,12 @@ def main() -> None:
         available_provinces = sorted(
             provinces_df[provinces_df["region"].isin(selected_regions)]["province_id"].tolist()
         )
+        sidebar_name_map = provinces_df.set_index("province_id")["province_name"].to_dict()
         selected_provinces = st.multiselect(
             "Tỉnh / Thành phố (tùy chọn)",
             options=available_provinces,
             default=available_provinces,
+            format_func=lambda pid: f"{sidebar_name_map.get(pid, pid)} ({pid})",
         )
 
     filtered_daily = daily_df[
@@ -826,7 +852,7 @@ def main() -> None:
 
     with st.expander("Xem bảng dữ liệu Gold (`mart_daily_city_ranking`) & Tải CSV"):
         st.dataframe(filtered_daily, width="stretch")
-        csv_bytes = filtered_daily.to_csv(index=False).encode("utf-8")
+        csv_bytes = filtered_daily.to_csv(index=False).encode("utf-8-sig")
         st.download_button(
             label="Tải xuống CSV",
             data=csv_bytes,

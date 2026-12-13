@@ -274,13 +274,13 @@ def transform_day_to_silver(
     else:
         raise ValueError(f"Unsupported source: {source}")
 
-    con.execute(f"CREATE OR REPLACE TEMP VIEW _bronze_flat AS {flat_sql}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE _bronze_flat AS {flat_sql}")
     raw_row = con.execute("SELECT COUNT(*) FROM _bronze_flat").fetchone()
     raw_rows = int(raw_row[0]) if raw_row is not None else 0
 
     con.execute(
         """
-        CREATE OR REPLACE TEMP VIEW _silver_dedup AS
+        CREATE OR REPLACE TEMP TABLE _silver_dedup AS
         SELECT *
         FROM _bronze_flat
         QUALIFY ROW_NUMBER() OVER (

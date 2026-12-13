@@ -17,6 +17,7 @@ from dashboard.data_loader import (
     degrees_to_compass,
     get_aqi_category_distribution,
     get_hourly_pm25_profile,
+    get_province_7d_forecast,
     get_top_and_cleanest_cities,
     load_gold_tables,
     map_wmo_weather_code,
@@ -281,6 +282,35 @@ def test_extended_dashboard_helpers() -> None:
     corrs = compute_weather_correlations(hourly)
     assert corrs["pressure_vs_pm25"] == 1.0
     assert corrs["uv_vs_ozone"] == 1.0
+
+
+def test_get_province_7d_forecast_filters_to_latest_issued_date() -> None:
+    df = pd.DataFrame(
+        [
+            {
+                "province_id": "HN",
+                "issued_date": date(2026, 12, 11),
+                "forecast_date": date(2026, 12, 12),
+                "dominant_weather_code": 61,
+            },
+            {
+                "province_id": "HN",
+                "issued_date": date(2026, 12, 12),
+                "forecast_date": date(2026, 12, 12),
+                "dominant_weather_code": 0,
+            },
+            {
+                "province_id": "HN",
+                "issued_date": date(2026, 12, 12),
+                "forecast_date": date(2026, 12, 13),
+                "dominant_weather_code": 2,
+            },
+        ]
+    )
+    latest = get_province_7d_forecast(df, "HN")
+    assert len(latest) == 2
+    assert set(latest["issued_date"]) == {date(2026, 12, 12)}
+    assert list(latest["weather_label"]) == ["Quang đãng", "Ít / Nhiều mây"]
 
 
 def test_dashboard_app_parses_cleanly() -> None:

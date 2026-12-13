@@ -34,7 +34,10 @@ def create_duckdb_connection(
 
     if minio_config is not None:
         host_port, use_ssl = parse_s3_endpoint(minio_config.endpoint)
-        con.execute("INSTALL httpfs; LOAD httpfs;")
+        try:
+            con.execute("LOAD httpfs;")
+        except duckdb.Error:
+            con.execute("INSTALL httpfs; LOAD httpfs;")
         con.execute(
             f"""
             CREATE OR REPLACE SECRET minio_secret (

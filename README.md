@@ -45,7 +45,7 @@ vietnam-air-weather-lakehouse/
 ├── dashboard/                # Dashboard trực quan hóa dữ liệu tầng Gold
 ├── tests/                    # Unit tests (pytest)
 ├── docs/                     # Sơ đồ kiến trúc, ERD, ảnh chụp kết quả
-├── docker-compose.yml        # Hạ tầng Docker (MinIO + khởi tạo bucket tự động)
+├── docker-compose.yml        # Hạ tầng Docker (MinIO + PostgreSQL + Apache Airflow)
 ├── Makefile                  # Lệnh tắt cho Linux/macOS
 ├── pyproject.toml            # Quản lý dependencies & cấu hình ruff/pytest
 └── .env.example              # Mẫu biến môi trường
