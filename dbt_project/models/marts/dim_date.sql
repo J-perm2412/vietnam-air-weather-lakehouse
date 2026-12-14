@@ -13,9 +13,9 @@ SELECT
     CAST(EXTRACT(YEAR FROM observed_date) AS INTEGER) AS year,
     CAST(EXTRACT(MONTH FROM observed_date) AS INTEGER) AS month,
     CAST(EXTRACT(DAY FROM observed_date) AS INTEGER) AS day,
-    CAST(EXTRACT(ISODOW FROM observed_date) AS INTEGER) AS iso_day_of_week,
+    CAST({{ iso_day_of_week('observed_date') }} AS INTEGER) AS iso_day_of_week,
     CASE
-        WHEN EXTRACT(ISODOW FROM observed_date) IN (6, 7) THEN TRUE
+        WHEN {{ iso_day_of_week('observed_date') }} IN (6, 7) THEN TRUE
         ELSE FALSE
     END AS is_weekend,
     CASE

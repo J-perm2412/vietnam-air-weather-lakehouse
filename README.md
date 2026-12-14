@@ -7,8 +7,8 @@ Dự án Data Engineering end-to-end thu thập, lưu trữ, làm sạch và ph�
 Xem chi tiết kiến trúc hệ thống & sơ đồ Star Schema tại [docs/architecture.md](docs/architecture.md).
 
 Dự án được thiết kế theo lộ trình **2 phiên bản**:
-- **v1.0 (Lightweight Lakehouse):** `Python` + `MinIO` + `DuckDB` + `dbt-duckdb` + `Apache Airflow` + `Streamlit/Metabase` (chạy gọn nhẹ trên máy cá nhân).
-- **v2.0 (Full Lakehouse - Dự kiến):** Nâng cấp tầng xử lý & truy vấn phân tán với `Apache Spark` + `Apache Iceberg` + `Trino`.
+- **v1.0 (Lightweight Lakehouse):** `Python` + `MinIO` + `DuckDB` + `dbt-duckdb` + `Apache Airflow` + `Streamlit/Metabase` (chạy gọn nhẹ trên máy cá nhân, ~1.8–2.5 GB RAM).
+- **v2.0.0 (Right-Sized Iceberg Lakehouse — Option B):** Nâng cấp tầng xử lý & truy vấn ACID với `Spark local[2]` + `Apache Iceberg REST` + `Trino (2g)` + `dbt-trino`, bật tùy chọn qua Docker Compose `profiles: ["v2"]` (~5.5–6.2 GB RAM peak thay vì ~10 GB cụm phân tán, tối ưu cho laptop 16 GB RAM).
 
 ---
 
@@ -38,14 +38,18 @@ vietnam-air-weather-lakehouse/
 │   ├── provinces_vn.csv      # 34 tỉnh/thành Việt Nam (Nghị quyết 202/2025/QH15)
 │   └── settings.yaml         # Cấu hình API endpoints, biến thời tiết/AQI, Lakehouse prefixes
 ├── ingestion/                # Script thu thập dữ liệu từ Open-Meteo lên tầng Bronze
-├── processing/               # Script DuckDB làm sạch, chuẩn hóa dữ liệu sang tầng Silver
-├── dbt_project/              # dbt models (staging -> intermediate -> marts) & data quality tests
+├── processing/               # DuckDB (v1.0) & PySpark + Iceberg (v2.0) làm sạch sang tầng Silver
+├── dbt_project/              # dbt models (staging -> intermediate -> marts) hỗ trợ DuckDB & Trino
 ├── orchestration/
-│   └── dags/                 # Apache Airflow DAGs (daily & backfill)
+│   └── dags/                 # Apache Airflow DAGs (daily, backfill, v2_iceberg)
+├── docker/
+│   ├── airflow/              # Dockerfile Airflow + dbt-duckdb + dbt-trino
+│   ├── spark/                # Dockerfile & spark-defaults.conf (Spark local[2] + Iceberg)
+│   └── trino/                # Cấu hình catalog Iceberg REST & JVM (-Xmx1536m)
 ├── dashboard/                # Dashboard trực quan hóa dữ liệu tầng Gold
 ├── tests/                    # Unit tests (pytest)
-├── docs/                     # Sơ đồ kiến trúc, ERD, ảnh chụp kết quả
-├── docker-compose.yml        # Hạ tầng Docker (MinIO + PostgreSQL + Apache Airflow)
+├── docs/                     # Sơ đồ kiến trúc (v1.0 & v2.0), ERD
+├── docker-compose.yml        # Hạ tầng Docker (v1.0 mặc định + profiles: ["v2"])
 ├── Makefile                  # Lệnh tắt cho Linux/macOS
 ├── pyproject.toml            # Quản lý dependencies & cấu hình ruff/pytest
 └── .env.example              # Mẫu biến môi trường
@@ -218,3 +222,37 @@ ruff check .
 pytest -v
 sqlfluff lint dbt_project/models dbt_project/tests
 ```
+
+---
+
+## v2.0.0 — Right-Sized Iceberg Lakehouse (Option B)
+
+Phiên bản **v2.0.0** bổ sung kiến trúc Lakehouse chuẩn **Apache Iceberg** (`Spark local[2]` + `Iceberg REST` + `Trino` + `dbt-trino`) thông qua Docker Compose `profiles: ["v2"]`, giữ nguyên v1.0 DuckDB mặc định khi chạy `docker compose up -d`.
+
+### Vì sao Option B phù hợp với laptop 16 GB RAM?
+- Một cụm phân tán đầy đủ (`Spark Master + Worker` + `Trino` mặc định) tiêu tốn **~10 GB RAM**, dễ chạm giới hạn WSL2 (8 GB mặc định trên Windows 16 GB RAM) trong khi dữ liệu chỉ ở mức ~816 dòng thực đo/ngày.
+- **Option B** right-size toàn bộ stack v2 xuống **~5.5–6.2 GB RAM peak**:
+  - `lakehouse-iceberg-rest` (`512m`): Iceberg REST Catalog dùng chung cho Spark và Trino, lưu warehouse tại `s3://lakehouse/warehouse/`.
+  - `lakehouse-spark` (`2g`, `spark.master local[2]`, `spark.driver.memory 1g`): Đọc Bronze JSON từ MinIO (`s3a://`), chuẩn hóa `TimestampNTZType` (giờ Việt Nam ICT) và `MERGE INTO lakehouse.silver.*` (Iceberg v2, ACID snapshots, schema evolution).
+  - `lakehouse-trino` (`2g`, `-Xmx1536m`): Single-node Trino đọc `iceberg.silver.*` và build Gold Star Schema `iceberg.gold.*`.
+  - `dbt-trino`: Chạy trực tiếp từ local hoặc Airflow DAG `vn_air_weather_v2_iceberg` (`schedule=None`, `pool="duckdb_write"`), không nhúng Java/PySpark vào container Airflow.
+
+### Quickstart v2.0.0 (`Spark + Iceberg + Trino`)
+
+```powershell
+# 1. Khởi chạy stack v2.0 (MinIO + Postgres + Airflow + Iceberg REST + Trino + Spark)
+docker compose --profile v2 up -d --build
+
+# 2. (Tùy chọn) Thu thập dữ liệu Bronze mới nếu chưa có trong MinIO
+python -m ingestion.load_bronze
+python -m ingestion.load_forecast
+
+# 3. Xử lý Bronze JSON -> Silver Apache Iceberg (idempotent MERGE INTO)
+docker compose exec spark python -m processing.spark_bronze_to_silver
+docker compose exec spark python -m processing.spark_forecast_to_silver
+
+# 4. Build & test toàn bộ Gold Star Schema qua Trino
+dbt build --target trino --project-dir dbt_project --profiles-dir dbt_project
+```
+
+> **Mẹo (`Makefile` & `pip`):** Nếu dùng `make`, có thể chạy `make up-v2`, `make spark-silver`, `make spark-forecast`, `make dbt-build-trino`, và `make down-v2`. Để chạy `dbt-trino` ở máy local ngoài Docker, cài thêm extra `pip install -e ".[dev,dbt,v2]"`. Hoặc kích hoạt DAG thủ công `vn_air_weather_v2_iceberg` trên Airflow UI để chạy bước ingest + `dbt_seed_trino -> dbt_run_trino -> dbt_test_trino`.

@@ -26,3 +26,13 @@ vietnam_air_weather:
       threads: 4
       settings:
         TimeZone: Asia/Ho_Chi_Minh
+
+    trino:
+      type: trino
+      method: none
+      user: "{{ env_var('TRINO_USER', 'trino') }}"
+      host: "{{ env_var('TRINO_HOST', 'localhost') }}"
+      port: "{{ env_var('TRINO_PORT', '8081') | as_number }}"
+      catalog: "{{ env_var('TRINO_CATALOG', 'iceberg') }}"
+      schema: gold
+      threads: 4

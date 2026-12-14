@@ -112,11 +112,7 @@ enriched AS (
             WHEN c.pm2_5 IS NOT NULL AND c.pm10 > 0 THEN ROUND(LEAST(c.pm2_5 / c.pm10, 1.0), 3)
         END AS pm25_to_pm10_ratio,
         ROUND(
-            AVG(c.pm2_5) OVER (
-                PARTITION BY c.province_id
-                ORDER BY c.observed_at
-                RANGE BETWEEN INTERVAL 23 HOUR PRECEDING AND CURRENT ROW
-            ),
+            {{ rolling_24h_avg('c.pm2_5', 'c.province_id', 'c.observed_at') }},
             2
         ) AS pm25_rolling_24h,
         COALESCE(LEAST(GREATEST(c.us_aqi - 25.0, 0.0) * 0.4, 60.0), 0.0) AS aqi_penalty,

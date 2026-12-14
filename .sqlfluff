@@ -8,3 +8,10 @@ exclude_rules = structure.column_order, references.keywords, structure.simple_ca
 indented_joins = False
 indented_using_on = True
 template_blocks_indent = True
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = dbt_project/macros
+
+[sqlfluff:templater:jinja:context]
+target = {"type": "duckdb"}

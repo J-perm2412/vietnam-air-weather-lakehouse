@@ -33,6 +33,11 @@ dashboard = [
     "plotly>=5.24",
     "pandas>=2.2",
 ]
+v2 = [
+    "pyspark>=3.5,<4.0",
+    "dbt-trino>=1.8",
+    "trino>=0.329",
+]
 
 [tool.ruff]
 line-length = 100

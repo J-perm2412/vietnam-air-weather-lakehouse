@@ -15,4 +15,5 @@ RUN python -m venv "${PIPELINE_VENV}" \
         "python-dotenv>=1.0" \
         "tzdata>=2024.1" \
         "dbt-duckdb>=1.8" \
+        "dbt-trino>=1.8" \
     && "${PIPELINE_VENV}/bin/python" -c "import duckdb; con = duckdb.connect(); con.execute('INSTALL httpfs;')"

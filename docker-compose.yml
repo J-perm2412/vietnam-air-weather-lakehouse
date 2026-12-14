@@ -28,6 +28,10 @@ x-airflow-common: &airflow-common
     PYTHONPATH: /opt/project
     PIPELINE_VENV: /home/airflow/pipeline-venv
     PROJECT_DIR: /opt/project
+    TRINO_HOST: trino
+    TRINO_PORT: "8080"
+    TRINO_CATALOG: ${TRINO_CATALOG:-iceberg}
+    ICEBERG_REST_URI: http://iceberg-rest:8181
   volumes:
     - ./orchestration/dags:/opt/airflow/dags
     - ./config:/opt/project/config:ro
@@ -82,10 +86,10 @@ services:
           sleep 2
         done
         mc mb --ignore-existing "local/$$MINIO_BUCKET"
-        for prefix in bronze silver gold; do
+        for prefix in bronze silver gold warehouse; do
           printf "" | mc pipe "local/$$MINIO_BUCKET/$$prefix/.keep"
         done
-        echo "MinIO bucket '$$MINIO_BUCKET' initialized with bronze/, silver/, gold/."
+        echo "MinIO bucket '$$MINIO_BUCKET' initialized with bronze/, silver/, gold/, warehouse/."
 
   postgres:
     image: postgres:16-alpine
@@ -157,6 +161,72 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+    restart: unless-stopped
+
+  iceberg-rest:
+    image: tabulario/iceberg-rest:latest
+    container_name: lakehouse-iceberg-rest
+    profiles: ["v2"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    ports:
+      - "${ICEBERG_REST_PORT:-8181}:8181"
+    mem_limit: 512m
+    environment:
+      CATALOG_WAREHOUSE: s3://${MINIO_BUCKET:-lakehouse}/warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      CATALOG_S3_ACCESS__KEY__ID: ${MINIO_ROOT_USER:-minioadmin}
+      CATALOG_S3_SECRET__ACCESS__KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    restart: unless-stopped
+
+  trino:
+    image: trinodb/trino:latest
+    container_name: lakehouse-trino
+    profiles: ["v2"]
+    depends_on:
+      iceberg-rest:
+        condition: service_started
+      minio:
+        condition: service_healthy
+    ports:
+      - "${TRINO_PORT:-8081}:8080"
+    mem_limit: 2g
+    volumes:
+      - ./docker/trino/catalog:/etc/trino/catalog:ro
+      - ./docker/trino/jvm.config:/etc/trino/jvm.config:ro
+    restart: unless-stopped
+
+  spark:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+    image: vietnam-air-weather-spark:2.0
+    container_name: lakehouse-spark
+    profiles: ["v2"]
+    depends_on:
+      iceberg-rest:
+        condition: service_started
+      minio:
+        condition: service_healthy
+    mem_limit: 2g
+    command: ["sleep", "infinity"]
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-lakehouse}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      ICEBERG_REST_URI: http://iceberg-rest:8181
+      PYTHONPATH: /opt/project
+    volumes:
+      - ./config:/opt/project/config:ro
+      - ./ingestion:/opt/project/ingestion:ro
+      - ./processing:/opt/project/processing:ro
+      - ./dbt_project:/opt/project/dbt_project
     restart: unless-stopped
 
 volumes:
